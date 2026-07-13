@@ -1,0 +1,65 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "towerofmyths",
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": {
+        "inline": true,
+        "entry": "splash.html"
+      },
+      "game": {
+        "entry": "game.html"
+      }
+    }
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Create a new post",
+        "description": "towerofmyths",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post-create"
+      },
+      {
+        "label": "Example form",
+        "description": "Show a simple form",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/example-form"
+      },
+      {
+        "label": "Reset My Game Progress (Mod)",
+        "description": "Reset your personal game progress to Level 1",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/reset-save"
+      },
+      {
+        "label": "Cheat: Set Aldeano Lvl 4 (Mod)",
+        "description": "Cheat: Set your character to Aldeano Level 4, 95% XP",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/cheat-level-4"
+      }
+    ]
+  },
+  "forms": {
+    "exampleForm": "/internal/form/example-submit"
+  },
+  "triggers": {
+    "onAppInstall": "/internal/triggers/on-app-install"
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build"
+  },
+  "dev": {
+    "subreddit": "towerofmyths_dev"
+  }
+}
