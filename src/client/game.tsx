@@ -149,7 +149,7 @@ export const App = () => {
       const now = Date.now();
       const diff = save.nextDropRollTime - now;
       if (diff <= 0) {
-        setDropCooldownStr('00:00');
+        setDropCooldownStr('READY!');
       } else {
         const totalSeconds = Math.floor(diff / 1000);
         const mins = Math.floor(totalSeconds / 60);
@@ -196,6 +196,7 @@ export const App = () => {
       ...save,
       activeChar: newClass,
       hasChosenClass: true,
+      nextDropRollTime: Date.now(),
     };
     setSave(updatedSave);
   };
@@ -309,7 +310,7 @@ export const App = () => {
           {/* Top Bar */}
           <div className="flex justify-between items-center bg-[#dbccac] p-1.5 px-3 text-[#3e2723] font-sans border-[4px] border-[#7d653a] rounded-sm shadow-inner text-[16px] font-black tracking-wide">
             <div className="flex items-center gap-1">
-              Stage {getStageLabel(save.stage)}
+              Stage {getStageLabel(save.stage)} {`(${(save.stageProgress || 0) + 1}/10)`}
               {isModerator && (
                 <button onClick={() => setIsModModalOpen(true)} className="ml-1 text-[10px] bg-rose-700 text-white px-1.5 py-0.5 rounded-sm border border-rose-900 cursor-pointer shadow-sm">MOD</button>
               )}

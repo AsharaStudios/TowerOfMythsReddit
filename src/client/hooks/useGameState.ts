@@ -191,10 +191,8 @@ export const useGameState = () => {
     
     // Check if 15 mins (900000ms) have passed
     if (now >= nextRollTime) {
-      nextRollTime = now + 900000; // Reset timer for next 15 mins
-      if (Math.random() < 0.5) { // 50% chance like offline
-        droppedChest = true;
-      }
+      droppedChest = true;
+      nextRollTime = now + 900000; // Reset timer for next 15 mins ONLY when chest drops
     }
 
     setSave((prev: any) => {
@@ -218,8 +216,8 @@ export const useGameState = () => {
         }
       }
 
-      const isBoss = nextStageProgress === 0;
-      const baseXp = Math.round(4 * prev.stage);
+      const isBoss = nextStageProgress === 0 && (prev.stage % 5 === 0);
+      const baseXp = Math.round(4 * Math.pow(1.3, prev.stage));
       const xpGained = isBoss ? baseXp * 3 : baseXp;
 
       const activeChar = prev.activeChar;

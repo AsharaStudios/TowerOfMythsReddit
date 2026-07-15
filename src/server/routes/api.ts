@@ -112,16 +112,18 @@ api.get('/init', async (c) => {
       const diffSec = Math.floor(diffMs / 1000);
       if (diffSec >= 1) {
         const farmStage = Math.max(1, save.stage - 1);
-        const enemyHp = Math.round(70 * Math.pow(1.22, farmStage));
+        const enemyHp = Math.round(50 * Math.pow(1.4, farmStage));
         const activeChar = save.activeChar;
         const charData = save[activeChar];
-        
+        if (!charData) continue;
+
         const playerAtk = charData.atk;
         const attackSpeed = charData.attackSpeed;
         const dps = playerAtk * attackSpeed;
         const timeToKill = Math.max(0.5, enemyHp / Math.max(1, dps));
-        
-        const baseGold = Math.round(5 * farmStage * (1 + (charData.level - 1) * 0.15));
+
+        const baseGold = Math.round(5 * Math.pow(1.3, farmStage) * (1 + (charData.level - 1) * 0.15));
+        const baseXp = Math.round(4 * Math.pow(1.3, farmStage));
         let goldPerEnemy = baseGold;
         const goldSkillLevel = getSkillLevel(charData, 't2_gold');
         if (goldSkillLevel > 0) {

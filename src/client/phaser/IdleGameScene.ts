@@ -104,18 +104,14 @@ export class IdleGameScene extends Phaser.Scene {
   }
 
   private calculateEnemyStats() {
-    const isBoss = this.currentStageProgress === 9;
-    const baseHp = Math.round(70 * Math.pow(1.22, this.currentStage));
-    const baseAtk = Math.round(4 * Math.pow(1.15, this.currentStage));
-
-    if (isBoss) {
-      this.enemyMaxHp = baseHp * 3;
-      this.enemyAtk = Math.round(baseAtk * 1.6);
-    } else {
-      this.enemyMaxHp = baseHp;
-      this.enemyAtk = baseAtk;
-    }
+    const isBoss = (this.currentStage % 10 === 0) && (this.currentStageProgress === 9);
+    const isSubBoss = (this.currentStage % 10 === 5) && (this.currentStageProgress === 9);
+    const baseHp = Math.round(50 * Math.pow(1.4, this.currentStage));
+    const baseAtk = Math.round(3 * Math.pow(1.3, this.currentStage));
+    
+    this.enemyMaxHp = baseHp * (isBoss ? 10 : isSubBoss ? 4 : 1);
     this.enemyHp = this.enemyMaxHp;
+    this.enemyAtk = baseAtk * (isBoss ? 3 : isSubBoss ? 2 : 1);
   }
 
   preload() {
@@ -377,25 +373,7 @@ export class IdleGameScene extends Phaser.Scene {
     bg.setScale(Math.max(scaleX, scaleY));
     bg.play('bg_anim');
 
-    // Add stage overlay text at the bottom center
-    const stageTitle = this.add.text(width * 0.5, height - 30, `STAGE ${this.currentStage} (${this.currentStageProgress}/10)`, {
-      fontFamily: 'MatchupPro, sans-serif',
-      fontSize: '22px',
-      fontStyle: 'bold',
-      color: '#e2d4f7'
-    }).setOrigin(0.5);
-
-    // Store reference to update when stage changes
-    this.events.on('stage-changed-ui', (stage: number, progress: number) => {
-      stageTitle.setText(`STAGE ${stage} (${progress}/10)`);
-      this.tweens.add({
-        targets: stageTitle,
-        scale: 1.3,
-        duration: 300,
-        yoyo: true,
-        ease: 'Quad.easeInOut'
-      });
-    });
+    // Stage overlay text removed per user request
   }
 
   private setupParticles() {
@@ -637,10 +615,10 @@ export class IdleGameScene extends Phaser.Scene {
 
   private drawEnemy() {
     const stageMod = this.currentStageProgress + 1;
-    const isBoss = stageMod === 10;
-    const isSubBoss = stageMod === 5;
+    const isBoss = (this.currentStage % 10 === 0) && (stageMod === 10);
+    const isSubBoss = (this.currentStage % 10 === 5) && (stageMod === 10);
     
-    this.currentEnemyType = (stageMod === 1 || stageMod === 3 || stageMod === 5 || stageMod === 7) ? 'rat' : 'bat';
+    this.currentEnemyType = isBoss ? 'bat' : isSubBoss ? 'rat' : (stageMod % 2 !== 0 ? 'rat' : 'bat');
     
     if (this.enemyHoverTween) {
       this.enemyHoverTween.remove();
@@ -703,8 +681,9 @@ export class IdleGameScene extends Phaser.Scene {
     this.eHpBarBg.clear();
     this.eHpBarFill.clear();
 
-    const isBoss = this.currentStageProgress === 9;
-    const barWidth = isBoss ? 280 : 240;
+    const isBoss = (this.currentStage % 10 === 0) && (this.currentStageProgress === 9);
+    const isSubBoss = (this.currentStage % 10 === 5) && (this.currentStageProgress === 9);
+    const barWidth = isBoss || isSubBoss ? 280 : 240;
     const barHeight = 40;
     const xOffset = -barWidth / 2;
     const yOffset = -435; // Aligned with player
@@ -1353,10 +1332,10 @@ export class IdleGameScene extends Phaser.Scene {
     // 2. Stage label text
     const major = Math.floor((stageVal - 1) / 10) + 1;
     const minor = ((stageVal - 1) % 10) + 1;
-    const stageLabel = `ETAPA ${major}-${minor}`;
+    const stageLabel = `STAGE ${major}-${minor}`;
     
-    const titleText = isBoss ? `${stageLabel} : ¡JEFE DE LA TORRE!` : stageLabel;
-    const subtitleText = isBoss ? '¡Una criatura formidable bloquea tu camino!' : '¡Los monstruos de la torre atacan!';
+    const titleText = isBoss ? `${stageLabel} : TOWER BOSS!` : stageLabel;
+    const subtitleText = isBoss ? 'A formidable creature blocks your path!' : 'The tower monsters attack!';
 
     const title = this.add.text(width / 2, height * 0.46, titleText, {
       fontFamily: 'MatchupPro, sans-serif',
