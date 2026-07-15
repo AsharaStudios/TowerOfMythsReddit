@@ -1262,8 +1262,8 @@ export class IdleGameScene extends Phaser.Scene {
       this.events.emit('stage-changed-ui', this.currentStage, this.currentStageProgress);
     }
 
-    // If stage changed or character changed, restore everything
-    if (prevStage !== this.currentStage || prevChar !== this.activeChar) {
+    // If stage changed, character changed, or wave looped (beat 10th enemy), restore everything
+    if (prevStage !== this.currentStage || prevChar !== this.activeChar || (prevStageProgress === 9 && this.currentStageProgress === 0)) {
       this.tweens.killTweensOf(this.playerContainer);
       this.tweens.killTweensOf(this.pSprite);
       this.isPlayerAttacking = false;
