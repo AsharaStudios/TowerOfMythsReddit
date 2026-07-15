@@ -6,6 +6,7 @@ export class IdleGameScene extends Phaser.Scene {
   private activeChar: 'aventurero' | 'lanzero' | 'arquera' = 'aventurero';
   private playerStats!: CharacterSave;
   private currentStage: number = 1;
+  private currentStageProgress: number = 0;
 
   // Game Objects
   private playerContainer!: Phaser.GameObjects.Container;
@@ -13,6 +14,7 @@ export class IdleGameScene extends Phaser.Scene {
   
   // Player visual parts
   private pSprite!: Phaser.GameObjects.Sprite;
+  private pShadow!: Phaser.GameObjects.Image;
   private pHpBarBg!: Phaser.GameObjects.Graphics;
   private pHpBarFill!: Phaser.GameObjects.Graphics;
   private pLevelText!: Phaser.GameObjects.Text;
@@ -22,6 +24,7 @@ export class IdleGameScene extends Phaser.Scene {
 
   // Enemy visual parts
   private eSprite!: Phaser.GameObjects.Sprite;
+  private eShadow!: Phaser.GameObjects.Image;
   private eHpBarBg!: Phaser.GameObjects.Graphics;
   private eHpBarFill!: Phaser.GameObjects.Graphics;
   private eSpecialChargeBarBg!: Phaser.GameObjects.Graphics;
@@ -34,6 +37,8 @@ export class IdleGameScene extends Phaser.Scene {
   private enemyHp: number = 80;
   private enemyMaxHp: number = 80;
   private enemyAtk: number = 5;
+  private currentEnemyType: 'bat' | 'rat' = 'bat';
+  private currentEnemyTint: number = 0xffffff;
 
 
 
@@ -48,6 +53,7 @@ export class IdleGameScene extends Phaser.Scene {
   private isEnemyChargingSpecial: boolean = false;
   private specialChargeDuration: number = 1500; // 1.5s charge
   private specialChargeElapsed: number = 0;
+  private enemyHoverTween!: Phaser.Tweens.Tween;
 
   // State flags
   private isPlayerAttacking: boolean = false;
@@ -59,7 +65,6 @@ export class IdleGameScene extends Phaser.Scene {
   // Particle Emitters
   private hitParticles!: Phaser.GameObjects.Particles.ParticleEmitter;
   private magicParticles!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private specialParticles!: Phaser.GameObjects.Particles.ParticleEmitter;
   private coinParticles!: Phaser.GameObjects.Particles.ParticleEmitter;
 
 
@@ -88,6 +93,7 @@ export class IdleGameScene extends Phaser.Scene {
     this.playerHp = this.playerMaxHp;
     
     this.currentStage = data.save.stage;
+    this.currentStageProgress = data.save.stageProgress ?? 1;
 
     this.onEnemyDefeatedCallback = data.onEnemyDefeated;
     this.onPlayerDamagedCallback = data.onPlayerDamaged;
@@ -98,7 +104,7 @@ export class IdleGameScene extends Phaser.Scene {
   }
 
   private calculateEnemyStats() {
-    const isBoss = this.currentStage % 10 === 0;
+    const isBoss = this.currentStageProgress === 9;
     const baseHp = Math.round(70 * Math.pow(1.22, this.currentStage));
     const baseAtk = Math.round(4 * Math.pow(1.15, this.currentStage));
 
@@ -113,37 +119,77 @@ export class IdleGameScene extends Phaser.Scene {
   }
 
   preload() {
-    // 1. Preload Aventurero (Villager) frames
-    for (let i = 1; i <= 13; i++) {
-      this.load.image(`aventurero_idle_${i}`, `IdleVillager/IdleVillager${i}.png`);
+    const width = this.cameras.main.width;
+    const height = this.cameras.main.height;
+
+    const loadingText = this.add.text(width / 2, height / 2 - 20, 'LOADING...', {
+      fontFamily: 'sans-serif',
+      fontSize: '20px',
+      fontWeight: 'bold',
+      color: '#c2a87c'
+    }).setOrigin(0.5);
+
+    const progressBar = this.add.graphics();
+    const progressBox = this.add.graphics();
+    progressBox.fillStyle(0x2c2015, 0.8);
+    progressBox.fillRect(width / 2 - 100, height / 2 + 10, 200, 16);
+
+    this.load.on('progress', (value: number) => {
+      progressBar.clear();
+      progressBar.fillStyle(0xb0966a, 1);
+      progressBar.fillRect(width / 2 - 98, height / 2 + 12, 196 * value, 12);
+    });
+
+    this.load.on('complete', () => {
+      progressBar.destroy();
+      progressBox.destroy();
+      loadingText.destroy();
+    });
+
+    // 2. Preload Warrior frames
+    for (let i = 1; i <= 9; i++) {
+      this.load.image(`knight_idle_${i}`, `01. Character/02. Warrior/02. Idle/02. Warrior_idle_${i}.png`);
     }
-    for (let i = 1; i <= 5; i++) {
-      this.load.image(`aventurero_attack_${i}`, `AttackVillager/AttackVillager${i}.png`);
+    for (let i = 1; i <= 16; i++) {
+      this.load.image(`knight_attack_${i}`, `01. Character/02. Warrior/01. Attack/01. Warrior_attack_${i}.png`);
     }
 
-    // 2. Preload Lanzero Sagrado (Holy Knight) frames
-    for (let i = 1; i <= 10; i++) {
-      this.load.image(`knight_idle_${i}`, `IdleKnight/IdleKnight${i}.png`);
+    // 3. Preload Archer frames
+    for (let i = 1; i <= 9; i++) {
+      this.load.image(`mage_idle_${i}`, `01. Character/01. Archer/02. Idle/01. archer_idle_${i}.png`);
     }
-    for (let i = 1; i <= 7; i++) {
-      this.load.image(`knight_attack_${i}`, `AttackKnight/AttackKnight${i}.png`);
-    }
-
-    // 3. Preload Arquera (Mage) frames
-    for (let i = 1; i <= 8; i++) {
-      this.load.image(`mage_idle_${i}`, `IdleMage/IdleMage${i}.png`);
-    }
-    for (let i = 1; i <= 7; i++) {
-      this.load.image(`mage_attack_${i}`, `AttackMage/AttackMage${i}.png`);
+    for (let i = 1; i <= 16; i++) {
+      this.load.image(`mage_attack_${i}`, `01. Character/01. Archer/01. Attack/01. Archer_attack_${i}.png`);
     }
 
     // 4. Preload Bat (Enemy) frames
-    for (let i = 1; i <= 6; i++) {
-      this.load.image(`bat_idle_${i}`, `Enemies/IdleBat/IdleBat${i}.png`);
+    for (let i = 1; i <= 8; i++) {
+      this.load.image(`bat_idle_${i}`, `02. Mobs/03. Bat/02. Idle/03. Bat_Idle_${i}.png`);
     }
-    for (let i = 1; i <= 6; i++) {
-      this.load.image(`bat_attack_${i}`, `Enemies/AttackBat/AttackBat${i}.png`);
+    for (let i = 1; i <= 12; i++) {
+      this.load.image(`bat_attack_${i}`, `02. Mobs/03. Bat/01. Attack/03. Bat_attack_${i}.png`);
     }
+
+    // 5. Preload Rat (Enemy) frames
+    for (let i = 1; i <= 8; i++) {
+      this.load.image(`rat_idle_${i}`, `02. Mobs/04. Rat/02. Idle/04. Rat_idle_${i}.png`);
+    }
+    for (let i = 1; i <= 7; i++) {
+      this.load.image(`rat_attack_${i}`, `02. Mobs/04. Rat/01. Attack/04. Rat_attack_${i}.png`);
+    }
+
+    // 6. Preload Attack Effects
+    for (let i = 1; i <= 7; i++) {
+      this.load.image(`bat_fx_${i}`, `02. Mobs/03. Bat/03. AttackEffect/03. Bat_attack_Effect${i}.png`);
+    }
+    for (let i = 1; i <= 4; i++) {
+      this.load.image(`rat_fx_${i}`, `02. Mobs/04. Rat/03. AttackEffect/04. Rat_attack_Effect_${i}.png`);
+    }
+    for (let i = 1; i <= 9; i++) {
+      this.load.image(`bg_frame_${i}`, `UI/01. Background/04. Background_${i}.png`);
+    }
+    this.load.image('shadow_img', 'UI/01._Shadow.png');
+    this.load.image('chest_icon', 'UI/Icons/ChestIcon.png');
   }
 
   create() {
@@ -153,20 +199,20 @@ export class IdleGameScene extends Phaser.Scene {
     // Force camera pixel rounding for crisp pixel-art rendering
     this.cameras.main.setRoundPixels(true);
 
-    // 1. Draw Background
-    this.createBackground(width, height);
-
-    // 2. Setup Particle Systems
-    this.setupParticles();
-
-    // 3. Register Sprite Animations
+    // 1. Register Sprite Animations (Must be before background uses them)
     this.createAnimations();
 
+    // 2. Draw Background
+    this.createBackground(width, height);
+
+    // 3. Setup Particle Systems
+    this.setupParticles();
+
     // 4. Create Player Container (Left side)
-    this.createPlayer(width * 0.25, height * 0.65);
+    this.createPlayer(width * 0.25, height * 0.65 + 200);
 
     // 5. Create Enemy Container (Right side)
-    this.createEnemy(width * 0.75, height * 0.65);
+    this.createEnemy(width * 0.75, height * 0.65 + 200);
 
     // 6. Setup Event Listeners for React interactions
     this.events.on('update-save', (newSave: GameSave) => {
@@ -183,64 +229,88 @@ export class IdleGameScene extends Phaser.Scene {
   }
 
   private createAnimations() {
-    // Aventurero Idle (13 frames)
+    // Background animation (9 frames)
     this.anims.create({
-      key: 'aventurero_idle_anim',
-      frames: Array.from({ length: 13 }, (_, i) => ({ key: `aventurero_idle_${i + 1}` })),
-      frameRate: 12,
+      key: 'bg_anim',
+      frames: Array.from({ length: 9 }, (_, i) => ({ key: `bg_frame_${i + 1}` })),
+      frameRate: 10,
       repeat: -1
     });
-    // Aventurero Attack (5 frames)
-    this.anims.create({
-      key: 'aventurero_attack_anim',
-      frames: Array.from({ length: 5 }, (_, i) => ({ key: `aventurero_attack_${i + 1}` })),
-      frameRate: 12,
-      repeat: 0
-    });
 
-    // Knight Idle (10 frames)
+    // Warrior Idle (9 frames)
     this.anims.create({
       key: 'knight_idle_anim',
-      frames: Array.from({ length: 10 }, (_, i) => ({ key: `knight_idle_${i + 1}` })),
+      frames: Array.from({ length: 9 }, (_, i) => ({ key: `knight_idle_${i + 1}` })),
       frameRate: 10,
       repeat: -1
     });
-    // Knight Attack (7 frames)
+    // Warrior Attack (16 frames)
     this.anims.create({
       key: 'knight_attack_anim',
-      frames: Array.from({ length: 7 }, (_, i) => ({ key: `knight_attack_${i + 1}` })),
-      frameRate: 12,
+      frames: Array.from({ length: 16 }, (_, i) => ({ key: `knight_attack_${i + 1}` })),
+      frameRate: 20,
       repeat: 0
     });
 
-    // Mage Idle (8 frames)
+    // Archer Idle (9 frames)
     this.anims.create({
       key: 'mage_idle_anim',
-      frames: Array.from({ length: 8 }, (_, i) => ({ key: `mage_idle_${i + 1}` })),
-      frameRate: 8,
-      repeat: -1
-    });
-    // Mage Attack (7 frames)
-    this.anims.create({
-      key: 'mage_attack_anim',
-      frames: Array.from({ length: 7 }, (_, i) => ({ key: `mage_attack_${i + 1}` })),
-      frameRate: 12,
-      repeat: 0
-    });
-
-    // Bat Idle (6 frames)
-    this.anims.create({
-      key: 'bat_idle_anim',
-      frames: Array.from({ length: 6 }, (_, i) => ({ key: `bat_idle_${i + 1}` })),
+      frames: Array.from({ length: 9 }, (_, i) => ({ key: `mage_idle_${i + 1}` })),
       frameRate: 10,
       repeat: -1
     });
-    // Bat Attack (6 frames)
+    // Archer Attack (16 frames)
+    this.anims.create({
+      key: 'mage_attack_anim',
+      frames: Array.from({ length: 16 }, (_, i) => ({ key: `mage_attack_${i + 1}` })),
+      frameRate: 20,
+      repeat: 0
+    });
+
+    // Bat Idle (8 frames)
+    this.anims.create({
+      key: 'bat_idle_anim',
+      frames: Array.from({ length: 8 }, (_, i) => ({ key: `bat_idle_${i + 1}` })),
+      frameRate: 10,
+      repeat: -1
+    });
+    // Bat Attack (12 frames)
     this.anims.create({
       key: 'bat_attack_anim',
-      frames: Array.from({ length: 6 }, (_, i) => ({ key: `bat_attack_${i + 1}` })),
-      frameRate: 12,
+      frames: Array.from({ length: 12 }, (_, i) => ({ key: `bat_attack_${i + 1}` })),
+      frameRate: 20,
       repeat: 0
+    });
+
+    // Rat Idle (8 frames)
+    this.anims.create({
+      key: 'rat_idle_anim',
+      frames: Array.from({ length: 8 }, (_, i) => ({ key: `rat_idle_${i + 1}` })),
+      frameRate: 10,
+      repeat: -1
+    });
+    // Rat Attack (7 frames)
+    this.anims.create({
+      key: 'rat_attack_anim',
+      frames: Array.from({ length: 7 }, (_, i) => ({ key: `rat_attack_${i + 1}` })),
+      frameRate: 20,
+      repeat: 0
+    });
+
+    // Enemy Attack Effects
+    this.anims.create({
+      key: 'bat_fx_anim',
+      frames: Array.from({ length: 7 }, (_, i) => ({ key: `bat_fx_${i + 1}` })),
+      frameRate: 15,
+      repeat: 0,
+      hideOnComplete: true
+    });
+    this.anims.create({
+      key: 'rat_fx_anim',
+      frames: Array.from({ length: 4 }, (_, i) => ({ key: `rat_fx_${i + 1}` })),
+      frameRate: 10,
+      repeat: 0,
+      hideOnComplete: true
     });
   }
 
@@ -301,99 +371,23 @@ export class IdleGameScene extends Phaser.Scene {
   // --- RENDERING HELPERS ---
 
   private createBackground(width: number, height: number) {
-    // Sky gradient
-    const sky = this.add.graphics();
-    sky.fillGradientStyle(0x0f051d, 0x0f051d, 0x291147, 0x291147, 1);
-    sky.fillRect(0, 0, width, height);
+    const bg = this.add.sprite(width / 2, height / 2, 'bg_frame_1');
+    const scaleX = width / bg.width;
+    const scaleY = height / bg.height;
+    bg.setScale(Math.max(scaleX, scaleY));
+    bg.play('bg_anim');
 
-    // Twinkling stars
-    for (let i = 0; i < 40; i++) {
-      const star = this.add.circle(
-        Phaser.Math.Between(0, width),
-        Phaser.Math.Between(0, height * 0.5),
-        Phaser.Math.Between(1, 2.5),
-        0xffffff,
-        Phaser.Math.FloatBetween(0.3, 0.8)
-      );
-      this.tweens.add({
-        targets: star,
-        alpha: { from: star.alpha, to: 0.1 },
-        duration: Phaser.Math.Between(1000, 3000),
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut'
-      });
-    }
-
-    // Glowing moon
-    const moonBg = this.add.circle(width * 0.5, height * 0.2, 50, 0x3d1766, 0.2);
-    const moon = this.add.circle(width * 0.5, height * 0.2, 45, 0xffebff, 0.9);
-    this.tweens.add({
-      targets: [moonBg, moon],
-      y: '+=10',
-      duration: 4000,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut'
-    });
-
-    // Parallax hills (layer 1 - back)
-    const hillsBack = this.add.graphics();
-    hillsBack.fillStyle(0x19102c, 1);
-    hillsBack.beginPath();
-    hillsBack.moveTo(0, height);
-    for (let tx = 0; tx <= width; tx += 20) {
-      const ty = height * 0.65 - Math.sin((tx / width) * Math.PI) * 40;
-      hillsBack.lineTo(tx, ty);
-    }
-    hillsBack.lineTo(width, height);
-    hillsBack.closePath();
-    hillsBack.fillPath();
-
-    // Parallax hills (layer 2 - front ground)
-    const hillsFront = this.add.graphics();
-    hillsFront.fillStyle(0x28193d, 1);
-    hillsFront.beginPath();
-    hillsFront.moveTo(0, height);
-    for (let tx = 0; tx <= width; tx += 20) {
-      const ty = height * 0.72 - Math.sin((tx / width) * Math.PI + 0.5) * 30;
-      hillsFront.lineTo(tx, ty);
-    }
-    hillsFront.lineTo(width, height);
-    hillsFront.closePath();
-    hillsFront.fillPath();
-
-    // Ground platform shadow
-    const platform = this.add.graphics();
-    platform.fillStyle(0x1f1430, 0.6);
-    platform.fillEllipse(width * 0.25, height * 0.66, 120, 20);
-    platform.fillEllipse(width * 0.75, height * 0.66, 150, 22);
-
-    // Decorative ruins
-    const ruinLeft = this.add.graphics();
-    ruinLeft.fillStyle(0x130a21, 0.8);
-    ruinLeft.fillRect(width * 0.08, height * 0.42, 25, 100);
-    ruinLeft.fillRect(width * 0.06, height * 0.4, 33, 10);
-    ruinLeft.lineStyle(2, 0x221338);
-    ruinLeft.strokeRect(width * 0.08, height * 0.42, 25, 100);
-
-    const ruinRight = this.add.graphics();
-    ruinRight.fillStyle(0x130a21, 0.8);
-    ruinRight.fillRect(width * 0.88, height * 0.45, 20, 80);
-    ruinRight.fillRect(width * 0.86, height * 0.43, 28, 8);
-    ruinRight.strokeRect(width * 0.88, height * 0.45, 20, 80);
-
-    // Add stage overlay text at the top center
-    const stageTitle = this.add.text(width * 0.5, 30, `ETAPA ${this.currentStage}`, {
-      fontFamily: 'Outfit, Inter, sans-serif',
+    // Add stage overlay text at the bottom center
+    const stageTitle = this.add.text(width * 0.5, height - 30, `STAGE ${this.currentStage} (${this.currentStageProgress}/10)`, {
+      fontFamily: 'MatchupPro, sans-serif',
       fontSize: '22px',
       fontStyle: 'bold',
       color: '#e2d4f7'
     }).setOrigin(0.5);
 
     // Store reference to update when stage changes
-    this.events.on('stage-changed-ui', (stage: number) => {
-      stageTitle.setText(`ETAPA ${stage}`);
+    this.events.on('stage-changed-ui', (stage: number, progress: number) => {
+      stageTitle.setText(`STAGE ${stage} (${progress}/10)`);
       this.tweens.add({
         targets: stageTitle,
         scale: 1.3,
@@ -443,24 +437,6 @@ export class IdleGameScene extends Phaser.Scene {
     });
     this.magicParticles.setDepth(10);
 
-    // 3. Enemy special charge particles
-    const specialCanvas = this.textures.createCanvas('special_spark', 8, 8);
-    if (specialCanvas) {
-      const sCtx = specialCanvas.context;
-      sCtx.fillStyle = '#ff0033';
-      sCtx.fillRect(0, 0, 8, 8);
-      specialCanvas.refresh();
-    }
-
-    this.specialParticles = this.add.particles(0, 0, 'special_spark', {
-      speed: { min: 30, max: 150 },
-      scale: { start: 2, end: 0 },
-      lifespan: 500,
-      blendMode: 'SCREEN',
-      emitting: false
-    });
-    this.specialParticles.setDepth(10);
-
     // 4. Gold coin particles
     const coinCanvas = this.textures.createCanvas('gold_coin', 10, 10);
     if (coinCanvas) {
@@ -486,20 +462,29 @@ export class IdleGameScene extends Phaser.Scene {
   private createPlayer(x: number, y: number) {
     this.playerContainer = this.add.container(x, y);
 
-    this.pSprite = this.add.sprite(0, -35, 'aventurero_idle_1');
-    this.pSprite.setOrigin(0.5, 0.5);
+    this.pShadow = this.add.image(0, -105, 'shadow_img').setOrigin(0.5, 0.5).setScale(3.5).setAlpha(0.6);
+    this.pSprite = this.add.sprite(0, 10, 'aventurero_idle_1');
+    this.pSprite.setOrigin(0.5, 1);
 
     this.pHpBarBg = this.add.graphics();
     this.pHpBarFill = this.add.graphics();
+    
+    this.pHpText = this.add.text(0, 0, '', {
+      fontFamily: 'MatchupPro, sans-serif',
+      fontSize: '36px',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5).setResolution(3);
+
     this.pLevelText = this.add.text(0, -90, '', {
-      fontFamily: 'Outfit, Inter, sans-serif',
-      fontSize: '13px',
+      fontFamily: 'MatchupPro, sans-serif',
+      fontSize: '26px',
       fontStyle: 'bold',
       color: '#ffffff'
     }).setOrigin(0.5);
 
     this.pSkillBars = this.add.graphics();
-    this.playerContainer.add([this.pSprite, this.pHpBarBg, this.pHpBarFill, this.pSkillBars, this.pLevelText]);
+    this.playerContainer.add([this.pShadow, this.pSprite, this.pHpBarBg, this.pHpBarFill, this.pHpText, this.pSkillBars, this.pLevelText]);
 
     this.drawPlayerCharacter();
     this.updatePlayerHpBar();
@@ -507,27 +492,24 @@ export class IdleGameScene extends Phaser.Scene {
 
   private drawPlayerCharacter() {
     const stats = this.playerStats;
-    const nameFormatted = this.activeChar === 'aventurero' ? 'Aventurero' : this.activeChar === 'lanzero' ? 'Lanzero Sagrado' : 'Arquera';
-    this.pLevelText.setText(`Nivel ${stats.level} - ${nameFormatted}`);
+    const nameFormatted = this.activeChar === 'warrior' ? 'Warrior' : 'Archer';
+    this.pLevelText.setText(`Lv ${stats.level} - ${nameFormatted}`);
 
-    const keyBase = this.activeChar === 'aventurero' ? 'aventurero' : 'knight';
+    const keyBase = this.activeChar === 'warrior' ? 'knight' : 'mage';
     
     // Play idle animation
     this.pSprite.play(`${keyBase}_idle_anim`, true);
 
     // Fine-tune offsets and scales per sprite to look perfect
-    if (this.activeChar === 'lanzero') {
-      this.pSprite.setScale(3.0);
-      this.pSprite.setY(-55);
-      this.pLevelText.setY(-180);
-    } else if (this.activeChar === 'arquera') {
-      this.pSprite.setScale(3.0);
-      this.pSprite.setY(-48);
-      this.pLevelText.setY(-170);
-    } else {
-      this.pSprite.setScale(3.0);
-      this.pSprite.setY(-45);
-      this.pLevelText.setY(-165);
+    this.pLevelText.setY(-465); // Fixed Y for alignment
+    if (this.activeChar === 'warrior') {
+      this.pSprite.setScale(5.5);
+      this.pShadow.setScale(5.5);
+      this.pSprite.setY(10);
+    } else if (this.activeChar === 'archer') {
+      this.pSprite.setScale(5.5);
+      this.pShadow.setScale(5.5);
+      this.pSprite.setY(10);
     }
   }
 
@@ -536,30 +518,32 @@ export class IdleGameScene extends Phaser.Scene {
     const skills = CLASS_SKILLS[this.activeChar];
     if (!skills) return;
 
-    const skillBoxSize = 12;
-    const padding = 4;
-    const totalWidth = (skills.length * skillBoxSize) + ((skills.length - 1) * padding);
-    let startX = -totalWidth / 2;
-    const yOffset = this.activeChar === 'lanzero' ? -200 : this.activeChar === 'arquera' ? -190 : -185;
-
-    for (const skill of skills) {
+    const unlockedSkills = skills.filter(skill => {
       const currentLevel = getSkillLevel(this.playerStats, skill.id);
-      const isUnlocked = this.playerStats.level >= skill.unlockedAtLevel && currentLevel > 0;
-      
+      return this.playerStats.level >= skill.unlockedAtLevel && currentLevel > 0;
+    });
+
+    if (unlockedSkills.length === 0) return;
+
+    const skillBoxSize = 24;
+    const padding = 8;
+    const totalWidth = (unlockedSkills.length * skillBoxSize) + ((unlockedSkills.length - 1) * padding);
+    let startX = -totalWidth / 2;
+    const yOffset = -385;
+
+    for (const skill of unlockedSkills) {
       // Draw background
       this.pSkillBars.fillStyle(0x000000, 0.6);
       this.pSkillBars.fillRect(startX, yOffset, skillBoxSize, skillBoxSize);
       
-      if (isUnlocked) {
-        const lastCast = this.skillCooldowns[skill.id] || 0;
-        const timeSinceCast = this.time.now - lastCast;
-        let progress = Math.min(timeSinceCast / skill.baseCooldown, 1);
-        
-        // Draw fill (yellow/amber)
-        const fillHeight = skillBoxSize * progress;
-        this.pSkillBars.fillStyle(progress >= 1 ? 0xffeb3b : 0xaaaa00, 1);
-        this.pSkillBars.fillRect(startX, yOffset + (skillBoxSize - fillHeight), skillBoxSize, fillHeight);
-      }
+      const lastCast = this.skillCooldowns[skill.id] || 0;
+      const timeSinceCast = this.time.now - lastCast;
+      let progress = Math.min(timeSinceCast / skill.baseCooldown, 1);
+      
+      // Draw fill (yellow/amber)
+      const fillHeight = skillBoxSize * progress;
+      this.pSkillBars.fillStyle(progress >= 1 ? 0xffeb3b : 0xaaaa00, 1);
+      this.pSkillBars.fillRect(startX, yOffset + (skillBoxSize - fillHeight), skillBoxSize, fillHeight);
       
       // Draw border
       this.pSkillBars.lineStyle(1, 0xffffff, 0.3);
@@ -573,132 +557,174 @@ export class IdleGameScene extends Phaser.Scene {
     this.pHpBarBg.clear();
     this.pHpBarFill.clear();
 
-    const barWidth = 80;
-    const barHeight = 6;
+    const barWidth = 240;
+    const barHeight = 40;
     const xOffset = -barWidth / 2;
-    const yOffset = this.activeChar === 'lanzero' ? -160 : this.activeChar === 'arquera' ? -150 : -145;
+    const yOffset = -435;
 
-    this.pHpBarBg.fillStyle(0x221133, 0.7);
-    this.pHpBarBg.fillRoundedRect(xOffset, yOffset, barWidth, barHeight, 2);
+    // Metallic Frame
+    this.pHpBarBg.fillStyle(0x6a6b68, 1);
+    this.pHpBarBg.fillRoundedRect(xOffset - 4, yOffset - 4, barWidth + 8, barHeight + 8, 4);
+    
+    // Inner Shadow/Background
+    this.pHpBarBg.fillStyle(0x2a2a2a, 1);
+    this.pHpBarBg.fillRect(xOffset, yOffset, barWidth, barHeight);
 
     const fillPercent = Math.max(0, this.playerHp / this.playerMaxHp);
-    let barColor = 0x66bb6a;
+    let barColor = 0x568765; // Muted green from image
     if (fillPercent < 0.25) {
-      barColor = 0xef5350;
+      barColor = 0xaa3333;
     } else if (fillPercent < 0.5) {
-      barColor = 0xffca28;
+      barColor = 0xc29d29;
     }
 
     this.pHpBarFill.fillStyle(barColor, 1);
-    this.pHpBarFill.fillRoundedRect(xOffset, yOffset, barWidth * fillPercent, barHeight, 2);
+    this.pHpBarFill.fillRect(xOffset, yOffset, barWidth * fillPercent, barHeight);
+    
+    if (this.pHpText) {
+      this.pHpText.setY(yOffset + barHeight / 2);
+      this.pHpText.setText(`${Math.ceil(this.playerHp)} / ${this.playerMaxHp}`);
+    }
   }
 
   private createEnemy(x: number, y: number) {
     this.enemyContainer = this.add.container(x, y);
 
+    this.eShadow = this.add.image(0, -105, 'shadow_img').setOrigin(0.5, 0.5).setScale(3.5).setAlpha(0.6);
     // Main enemy sprite (loaded from public/Enemies/IdleBat & AttackBat)
-    this.eSprite = this.add.sprite(0, -35, 'bat_idle_1');
-    this.eSprite.setScale(2.5);
+    this.eSprite = this.add.sprite(0, 10, 'bat_idle_1');
+    this.eSprite.setOrigin(0.5, 1);
+    this.eSprite.setScale(4.5);
+    this.eSprite.setFlipX(true);
 
     this.eHpBarBg = this.add.graphics();
     this.eHpBarFill = this.add.graphics();
+    
+    this.eHpText = this.add.text(0, 0, '', {
+      fontFamily: 'MatchupPro, sans-serif',
+      fontSize: '36px',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5).setResolution(3);
     
     this.eSpecialChargeBarBg = this.add.graphics();
     this.eSpecialChargeBarFill = this.add.graphics();
 
     this.eNameText = this.add.text(0, -112, '', {
-      fontFamily: 'Outfit, Inter, sans-serif',
-      fontSize: '11px',
+      fontFamily: 'MatchupPro, sans-serif',
+      fontSize: '22px',
       fontStyle: 'bold',
       color: '#ffffff'
     }).setOrigin(0.5);
 
     this.enemyContainer.add([
+      this.eShadow,
       this.eSprite, 
       this.eHpBarBg, 
       this.eHpBarFill,
+      this.eHpText,
       this.eSpecialChargeBarBg,
       this.eSpecialChargeBarFill,
       this.eNameText
     ]);
 
+    this.enemyHoverTween = null;
+    
     this.drawEnemy();
     this.updateEnemyHpBar();
     this.drawSpecialChargeBar(0);
-
-    // Floating/hovering breathing animation for the flying bat
-    this.tweens.add({
-      targets: this.eSprite,
-      y: '-=8',
-      duration: 1000,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut'
-    });
   }
 
   private drawEnemy() {
-    const stageMod = ((this.currentStage - 1) % 10) + 1;
+    const stageMod = this.currentStageProgress + 1;
     const isBoss = stageMod === 10;
     const isSubBoss = stageMod === 5;
     
-    // Play Bat idle animation
-    this.eSprite.play('bat_idle_anim', true);
+    this.currentEnemyType = (stageMod === 1 || stageMod === 3 || stageMod === 5 || stageMod === 7) ? 'rat' : 'bat';
+    
+    if (this.enemyHoverTween) {
+      this.enemyHoverTween.remove();
+      this.enemyHoverTween = null;
+    }
+
+    if (this.currentEnemyType === 'bat') {
+      const startY = isBoss ? 200 : 0;
+      this.eSprite.setY(startY);
+      this.enemyHoverTween = this.tweens.add({
+        targets: this.eSprite,
+        y: startY - 8,
+        duration: 1000,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut'
+      });
+    } else {
+      this.eSprite.setY(30); // Grounded rat
+    }
+    
+    // Play enemy idle animation
+    this.eSprite.play(`${this.currentEnemyType}_idle_anim`, true);
 
     let enemyName = '';
-    let scale = 3.0;
+    let scale = this.currentEnemyType === 'rat' ? 7.5 : 4.5;
     let tint = 0xffffff;
 
     if (isBoss) {
-      enemyName = '💀 JEFE: REY MURCIÉLAGO';
-      scale = 4.5;
+      enemyName = this.currentEnemyType === 'rat' ? '💀 BOSS: RAT KING' : '💀 BOSS: BAT KING';
+      scale = this.currentEnemyType === 'rat' ? 7.5 : 9.0;
       tint = 0xff0000;
       this.eNameText.setColor('#ff1744').setFontStyle('900');
     } else if (isSubBoss) {
-      enemyName = 'Sub jefe: Murciélago Blanco';
-      scale = 3.8;
+      enemyName = this.currentEnemyType === 'rat' ? 'Mini Boss: Giant Rat' : 'Mini Boss: White Bat';
+      scale = this.currentEnemyType === 'rat' ? 7.5 : 7.1;
       tint = 0xddddff;
       this.eNameText.setColor('#bbbbff').setFontStyle('bold');
-    } else if (stageMod <= 2) {
-      enemyName = 'Murciélago Baity';
+    } else if (this.currentEnemyType === 'rat') {
+      enemyName = stageMod <= 4 ? 'Common Rat' : 'Rabid Rat';
+      tint = stageMod > 4 ? 0xffaaaa : 0xffffff;
       this.eNameText.setColor('#b0bec5').setFontStyle('bold');
-    } else if (stageMod <= 4) {
-      enemyName = 'Murciélago Guaty';
-      tint = 0xaabbcc;
-      this.eNameText.setColor('#90a4ae').setFontStyle('bold');
-    } else if (stageMod <= 7) {
-      enemyName = 'Murciélago de Sangre';
-      tint = 0xff6666;
-      this.eNameText.setColor('#ff8a80').setFontStyle('bold');
     } else {
-      enemyName = 'Murciélago Venenoso';
-      tint = 0x66ff66;
-      this.eNameText.setColor('#b9f6ca').setFontStyle('bold');
+      enemyName = stageMod <= 4 ? 'Cave Bat' : 'Venomous Bat';
+      tint = stageMod > 4 ? 0x66ff66 : 0xffffff;
+      this.eNameText.setColor('#90a4ae').setFontStyle('bold');
     }
 
+    this.currentEnemyTint = tint;
     this.eSprite.setScale(scale);
+    this.eShadow.setScale(scale);
     if (tint !== 0xffffff) this.eSprite.setTint(tint);
     else this.eSprite.clearTint();
     
-    this.eNameText.setText(enemyName).setY(isBoss ? -148 : isSubBoss ? -135 : -122);
+    // Scale name text Y offsets up
+    this.eNameText.setText(enemyName).setY(-465);
   }
 
   private updateEnemyHpBar() {
     this.eHpBarBg.clear();
     this.eHpBarFill.clear();
 
-    const isBoss = this.currentStage % 10 === 0;
-    const barWidth = isBoss ? 110 : 90;
-    const barHeight = isBoss ? 8 : 6;
+    const isBoss = this.currentStageProgress === 9;
+    const barWidth = isBoss ? 280 : 240;
+    const barHeight = 40;
     const xOffset = -barWidth / 2;
-    const yOffset = isBoss ? -130 : -108; // Move up for boss
+    const yOffset = -435; // Aligned with player
 
-    this.eHpBarBg.fillStyle(0x221133, 0.7);
-    this.eHpBarBg.fillRoundedRect(xOffset, yOffset, barWidth, barHeight, 2);
+    // Metallic Frame
+    this.eHpBarBg.fillStyle(0x6a6b68, 1);
+    this.eHpBarBg.fillRoundedRect(xOffset - 4, yOffset - 4, barWidth + 8, barHeight + 8, 4);
+    
+    // Inner Shadow/Background
+    this.eHpBarBg.fillStyle(0x2a2a2a, 1);
+    this.eHpBarBg.fillRect(xOffset, yOffset, barWidth, barHeight);
 
     const fillPercent = Math.max(0, this.enemyHp / this.enemyMaxHp);
-    this.eHpBarFill.fillStyle(isBoss ? 0xd50000 : 0xe53935, 1);
-    this.eHpBarFill.fillRoundedRect(xOffset, yOffset, barWidth * fillPercent, barHeight, 2);
+    this.eHpBarFill.fillStyle(isBoss ? 0x8a2323 : 0xaa3333, 1);
+    this.eHpBarFill.fillRect(xOffset, yOffset, barWidth * fillPercent, barHeight);
+    
+    if (this.eHpText) {
+      this.eHpText.setY(yOffset + barHeight / 2);
+      this.eHpText.setText(`${Math.ceil(this.enemyHp)} / ${this.enemyMaxHp}`);
+    }
   }
 
   private drawSpecialChargeBar(progress: number) {
@@ -707,17 +733,17 @@ export class IdleGameScene extends Phaser.Scene {
 
     if (progress <= 0 || progress >= 1) return;
 
-    const isBoss = this.currentStage % 10 === 0;
-    const barWidth = isBoss ? 90 : 70;
-    const barHeight = 4;
+    const isBoss = this.currentStageProgress === 9;
+    const barWidth = isBoss ? 180 : 140;
+    const barHeight = 8;
     const xOffset = -barWidth / 2;
-    const yOffset = isBoss ? -118 : -96; // Move up for boss
+    const yOffset = -385; // Aligned with player skills
 
     this.eSpecialChargeBarBg.fillStyle(0x212121, 0.6);
-    this.eSpecialChargeBarBg.fillRoundedRect(xOffset, yOffset, barWidth, barHeight, 1.5);
+    this.eSpecialChargeBarBg.fillRoundedRect(xOffset, yOffset, barWidth, barHeight, 3);
 
     this.eSpecialChargeBarFill.fillStyle(0xff9100, 1);
-    this.eSpecialChargeBarFill.fillRoundedRect(xOffset, yOffset, barWidth * progress, barHeight, 1.5);
+    this.eSpecialChargeBarFill.fillRoundedRect(xOffset, yOffset, barWidth * progress, barHeight, 3);
   }
 
   // --- ACTIONS & COMBAT LOGIC ---
@@ -754,17 +780,14 @@ export class IdleGameScene extends Phaser.Scene {
         if (this.time.now >= lastCast + skill.baseCooldown) {
           this.skillCooldowns[skill.id] = this.time.now;
           
-          if (skill.id === 'golpe_fuerte') {
-            skillProcText = '¡GOLPE FUERTE!';
-            finalDmg = Math.round(finalDmg * (2 + (currentLevel * 0.2)));
-          } else if (skill.id === 'rafaga_lanza' || skill.id === 'rafaga_flechas') {
-            skillProcText = '¡RÁFAGA!';
+          if (skill.id === 'spear_flurry' || skill.id === 'arrow_volley') {
+            skillProcText = 'FLURRY!';
             finalDmg = Math.round(finalDmg * (3 + (currentLevel * 0.3)));
-          } else if (skill.id === 'impetu') {
-            skillProcText = '¡ÍMPETU! (Def x2)';
+          } else if (skill.id === 'momentum') {
+            skillProcText = 'MOMENTUM! (Def x2)';
             this.defBuffEndTime = this.time.now + 10000 + (currentLevel * 1000);
-          } else if (skill.id === 'bendicion_viento') {
-            skillProcText = '¡BENDICIÓN DEL VIENTO! (Vel x2)';
+          } else if (skill.id === 'wind_blessing') {
+            skillProcText = 'WIND BLESSING! (Speed x2)';
             this.speedBuffEndTime = this.time.now + 10000 + (currentLevel * 1000);
           }
           
@@ -774,60 +797,45 @@ export class IdleGameScene extends Phaser.Scene {
     }
 
     if (skillProcText) {
-      this.showFloatingDamage(0, this.playerContainer.x, this.playerContainer.y - 120, false, false, skillProcText, '#ffeb3b');
+      this.showFloatingDamage(0, this.playerContainer.x, this.playerContainer.y - 250, false, false, skillProcText, '#ffeb3b');
     }
 
     const targetX = this.enemyContainer.x;
     const targetY = this.enemyContainer.y;
 
-    const keyBase = this.activeChar === 'aventurero' ? 'aventurero' : 'knight';
+    const keyBase = this.activeChar === 'warrior' ? 'knight' : 'mage';
     
     this.pSprite.play(`${keyBase}_attack_anim`, true);
-
-    if (this.activeChar === 'arquera') {
-      // Magic Projectile Attack
-      const spawnX = this.playerContainer.x + 25;
-      const spawnY = this.playerContainer.y - 45;
-
-      const orb = this.add.circle(spawnX, spawnY, 8, 0x00e5ff, 1);
-      const orbOuter = this.add.circle(spawnX, spawnY, 12, 0x80deea, 0.4);
-      
-      this.tweens.add({
-        targets: [orb, orbOuter],
-        x: targetX,
-        y: targetY - 30,
-        duration: 300,
-        ease: 'Open.easeOut',
-        onComplete: () => {
-          orb.destroy();
-          orbOuter.destroy();
-          
-          this.applyDamageToEnemy(finalDmg, isCrit, 'magic');
-          this.isPlayerAttacking = false;
-          
-          this.pSprite.play(`${keyBase}_idle_anim`, true);
-        }
+    
+    if (this.activeChar === 'archer') {
+      this.pSprite.once('animationcomplete', () => {
+        this.pSprite.play(`${keyBase}_idle_anim`, true);
+      });
+      // Wait for animation frame before applying damage
+      this.time.delayedCall(400, () => {
+        this.applyDamageToEnemy(finalDmg, isCrit, 'magic');
+        this.isPlayerAttacking = false;
       });
 
     } else {
-      const originalX = this.cameras.main.width * 0.25;
+      const originalLocalX = 0;
 
       this.tweens.add({
-        targets: this.playerContainer,
-        x: targetX - 70,
-        duration: 180,
+        targets: this.pSprite,
+        x: targetX - 70 - this.playerContainer.x,
+        duration: 350,
         yoyo: true,
-        hold: 80,
+        hold: 100,
         ease: 'Back.easeOut',
         onComplete: () => {
-          this.playerContainer.setX(originalX);
-          this.isPlayerAttacking = false;
+          this.pSprite.setX(originalLocalX);
           this.pSprite.play(`${keyBase}_idle_anim`, true);
+          this.isPlayerAttacking = false;
         }
       });
 
-      this.time.delayedCall(180, () => {
-        this.applyDamageToEnemy(finalDmg, isCrit, this.activeChar === 'lanzero' ? 'holy' : 'physical');
+      this.time.delayedCall(350, () => {
+        this.applyDamageToEnemy(finalDmg, isCrit, this.activeChar === 'warrior' ? 'holy' : 'physical');
       });
     }
   }
@@ -849,18 +857,25 @@ export class IdleGameScene extends Phaser.Scene {
       yoyo: true,
       ease: 'Quad.easeOut',
       onComplete: () => {
-        this.eSprite.clearTint();
+        if (this.currentEnemyTint !== 0xffffff) {
+          this.eSprite.setTint(this.currentEnemyTint);
+        } else {
+          this.eSprite.clearTint();
+        }
         this.eSprite.setAlpha(1);
       }
     });
 
+    const fxX = this.enemyContainer.x;
+    const fxY = this.enemyContainer.y - 200;
+    
     if (attackType === 'magic') {
-      this.magicParticles.emitParticleAt(this.enemyContainer.x, this.enemyContainer.y - 30, 15);
+      this.magicParticles.emitParticleAt(fxX, fxY + 100, 15);
     } else {
-      this.hitParticles.emitParticleAt(this.enemyContainer.x, this.enemyContainer.y - 30, 12);
+      this.hitParticles.emitParticleAt(fxX, fxY + 100, 12);
     }
 
-    this.showFloatingDamage(amount, this.enemyContainer.x, this.enemyContainer.y - 70, isCrit, false);
+    this.showFloatingDamage(amount, fxX, fxY, isCrit, false);
 
     if (this.enemyHp <= 0) {
       this.handleEnemyDeath();
@@ -875,29 +890,35 @@ export class IdleGameScene extends Phaser.Scene {
     const targetContainer = this.playerContainer;
 
     this.isEnemyAttacking = true;
-    const originalX = this.cameras.main.width * 0.75;
 
-    this.eSprite.play('bat_attack_anim', true);
-
-    this.tweens.add({
-      targets: this.enemyContainer,
-      x: targetContainer.x + 60,
-      duration: 180,
-      yoyo: true,
-      hold: 60,
-      ease: 'Quad.easeOut',
-      onComplete: () => {
-        this.enemyContainer.setX(originalX);
-        this.isEnemyAttacking = false;
-        this.eSprite.play('bat_idle_anim', true);
-      }
+    this.eSprite.play(`${this.currentEnemyType}_attack_anim`, true).once('animationcomplete', () => {
+      this.eSprite.play(`${this.currentEnemyType}_idle_anim`, true);
     });
 
-    this.time.delayedCall(180, () => {
+    let effectSprite: Phaser.GameObjects.Sprite;
+    const baseScale = this.currentEnemyType === 'rat' ? 7.5 : 4.5;
+
+    if (this.currentEnemyType === 'bat') {
+      const batCenterY = this.enemyContainer.y + this.eSprite.y - (this.eSprite.displayHeight / 2) - 40;
+      effectSprite = this.add.sprite(this.enemyContainer.x - 110, batCenterY, 'bat_fx_1');
+      effectSprite.setScale(baseScale);
+      effectSprite.setFlipX(true);
+      effectSprite.play('bat_fx_anim');
+    } else {
+      effectSprite = this.add.sprite(this.playerContainer.x, this.playerContainer.y, 'rat_fx_1');
+      effectSprite.setOrigin(0.5, 1);
+      effectSprite.setScale(baseScale);
+      effectSprite.setFlipX(true);
+      effectSprite.play('rat_fx_anim');
+    }
+
+    effectSprite.once('animationcomplete', () => {
+      effectSprite.destroy();
+      this.isEnemyAttacking = false;
       if (this.isPlayerDead) return;
+      
       const variation = Phaser.Math.FloatBetween(0.9, 1.1);
       const finalDmg = Math.round(this.enemyAtk * variation);
-
       this.applyDamageToPlayer(finalDmg, false);
     });
   }
@@ -908,11 +929,18 @@ export class IdleGameScene extends Phaser.Scene {
     this.isEnemyChargingSpecial = true;
     this.specialChargeElapsed = 0;
 
-    this.specialParticles.setPosition(this.enemyContainer.x, this.enemyContainer.y - 20);
-    this.specialParticles.start();
-
-    const isBoss = this.currentStage % 10 === 0;
-    const targetScale = isBoss ? 4.8 : 3.1;
+    const isBoss = this.currentStageProgress === 9;
+    
+    // Base scale based on enemy type
+    const baseScale = this.currentEnemyType === 'rat' ? 7.5 : 4.5;
+    const bossScale = this.currentEnemyType === 'rat' ? 7.5 : 9.0;
+    
+    let targetScale = isBoss ? bossScale : baseScale;
+    
+    // Only grow if it's NOT the rat
+    if (this.currentEnemyType !== 'rat') {
+      targetScale = isBoss ? bossScale * 1.1 : baseScale * 1.2;
+    }
 
     // Scale up and red tint slightly when charging
     this.tweens.add({
@@ -927,53 +955,64 @@ export class IdleGameScene extends Phaser.Scene {
 
   private executeEnemySpecialAttack() {
     this.isEnemyChargingSpecial = false;
-    this.specialParticles.stop();
     this.drawSpecialChargeBar(0);
     this.enemySpecialAttackTimer = 0;
 
-    const isBoss = this.currentStage % 10 === 0;
+    const isBoss = this.currentStageProgress === 9;
 
     if (this.isPlayerDead || this.isEnemyDead) {
       this.tweens.add({
         targets: this.eSprite,
-        scaleX: isBoss ? 4.0 : 2.5,
-        scaleY: isBoss ? 4.0 : 2.5,
+        scaleX: isBoss ? (this.currentEnemyType === 'rat' ? 7.5 : 9.0) : (this.currentEnemyType === 'rat' ? 7.5 : 4.5),
+        scaleY: isBoss ? (this.currentEnemyType === 'rat' ? 7.5 : 9.0) : (this.currentEnemyType === 'rat' ? 7.5 : 4.5),
         duration: 200,
         onComplete: () => {
-          this.eSprite.clearTint();
-          if (isBoss) this.eSprite.setTint(0xffd700);
+          if (this.currentEnemyTint !== 0xffffff) {
+            this.eSprite.setTint(this.currentEnemyTint);
+          } else {
+            this.eSprite.clearTint();
+          }
         }
       });
       return;
     }
 
     const targetContainer = this.playerContainer;
-    const originalX = this.cameras.main.width * 0.75;
-    this.eSprite.play('bat_attack_anim', true);
-    
-    this.tweens.add({
-      targets: this.enemyContainer,
-      x: targetContainer.x + 40,
-      scaleX: isBoss ? 1.2 : 1.3,
-      scaleY: isBoss ? 1.2 : 1.3,
-      duration: 200,
-      yoyo: true,
-      ease: 'Bounce.easeOut',
-      onComplete: () => {
-        this.enemyContainer.setX(originalX);
-        this.eSprite.setScale(isBoss ? 4.0 : 2.5);
+    this.eSprite.play(`${this.currentEnemyType}_attack_anim`, true).once('animationcomplete', () => {
+      this.eSprite.setScale(isBoss ? (this.currentEnemyType === 'rat' ? 7.5 : 9.0) : (this.currentEnemyType === 'rat' ? 7.5 : 4.5));
+      if (this.currentEnemyTint !== 0xffffff) {
+        this.eSprite.setTint(this.currentEnemyTint);
+      } else {
         this.eSprite.clearTint();
-        if (isBoss) this.eSprite.setTint(0xffd700);
-        this.eSprite.play('bat_idle_anim', true);
       }
+      this.eSprite.play(`${this.currentEnemyType}_idle_anim`, true);
     });
 
-    this.time.delayedCall(180, () => {
+    let effectSprite: Phaser.GameObjects.Sprite;
+    const baseScale = this.currentEnemyType === 'rat' ? 7.5 : 4.5;
+
+    if (this.currentEnemyType === 'bat') {
+      const batCenterY = this.enemyContainer.y + this.eSprite.y - (this.eSprite.displayHeight / 2) - 40;
+      effectSprite = this.add.sprite(this.enemyContainer.x - 120, batCenterY, 'bat_fx_1');
+      effectSprite.setScale(baseScale);
+      effectSprite.setFlipX(true);
+      effectSprite.setTint(0xff5555);
+      effectSprite.play('bat_fx_anim');
+    } else {
+      effectSprite = this.add.sprite(this.playerContainer.x, this.playerContainer.y, 'rat_fx_1');
+      effectSprite.setOrigin(0.5, 1);
+      effectSprite.setScale(baseScale);
+      effectSprite.setFlipX(true);
+      effectSprite.setTint(0xff5555);
+      effectSprite.play('rat_fx_anim');
+    }
+
+    effectSprite.once('animationcomplete', () => {
+      effectSprite.destroy();
       if (this.isPlayerDead) return;
+
       const finalDmg = Math.round(this.enemyAtk * 3);
-      
       this.cameras.main.shake(300, 0.02);
-      this.specialParticles.emitParticleAt(targetContainer.x, targetContainer.y - 30, 25);
 
       this.applyDamageToPlayer(finalDmg, true);
     });
@@ -1008,12 +1047,15 @@ export class IdleGameScene extends Phaser.Scene {
       }
     });
 
-    this.hitParticles.emitParticleAt(this.playerContainer.x, this.playerContainer.y - 30, 10);
-    this.showFloatingDamage(finalAmount, this.playerContainer.x, this.playerContainer.y - 80, isSpecialOrCrit, true);
+    const fxX = this.playerContainer.x;
+    const fxY = this.playerContainer.y - 200;
+    
+    this.hitParticles.emitParticleAt(fxX, fxY + 100, 10);
+    this.showFloatingDamage(finalAmount, fxX, fxY, isSpecialOrCrit, true);
 
     if (this.playerHp <= 0) {
       this.pSprite.stop();
-      this.pLevelText.setText('FALLECIDO');
+      this.pLevelText.setText('DEFEATED');
       this.pLevelText.setStyle({ color: '#ef4444' });
       this.handlePlayerDeath();
     }
@@ -1028,33 +1070,34 @@ export class IdleGameScene extends Phaser.Scene {
 
     if (isPlayerDmg) {
       fontColor = customColor || (isSpecialOrCrit ? '#ff3d00' : '#e64a19');
-      fontSize = isSpecialOrCrit ? '22px' : '15px';
-      if (isSpecialOrCrit && !customText) text = `¡CRÍTICO! ${amount}`;
+      fontSize = isSpecialOrCrit ? '64px' : '48px';
+      if (isSpecialOrCrit && !customText) text = `CRITICAL! ${amount}`;
     } else {
-      if (this.activeChar === 'arquera') {
+      if (this.activeChar === 'archer') {
         fontColor = customColor || (isSpecialOrCrit ? '#00e5ff' : '#80deea');
-      } else if (this.activeChar === 'lanzero') {
+      } else if (this.activeChar === 'warrior') {
         fontColor = customColor || (isSpecialOrCrit ? '#ffd700' : '#ffea00');
       } else {
         fontColor = customColor || (isSpecialOrCrit ? '#ff5252' : '#ffffff');
       }
-      fontSize = isSpecialOrCrit ? '22px' : '16px';
-      if (isSpecialOrCrit && !customText) text = `¡CRÍTICO! ${amount}`;
+      fontSize = isSpecialOrCrit ? '64px' : '48px';
+      if (isSpecialOrCrit && !customText) text = `CRITICAL! ${amount}`;
     }
 
     if (customText) {
       fontColor = customColor || fontColor;
-      fontSize = '20px';
+      fontSize = '56px';
     }
 
     const floatingText = this.add.text(x, y, text, {
-      fontFamily: 'Outfit, Inter, sans-serif',
+      fontFamily: 'MatchupPro, sans-serif',
       fontSize,
       fontStyle: 'bold',
       color: fontColor,
       stroke: '#000000',
-      strokeThickness: 3
-    }).setOrigin(0.5);
+      strokeThickness: 4
+    }).setOrigin(0.5).setResolution(3);
+    floatingText.setDepth(200);
 
     this.tweens.add({
       targets: floatingText,
@@ -1079,30 +1122,37 @@ export class IdleGameScene extends Phaser.Scene {
     this.tweens.killTweensOf(this.enemyContainer);
     
     this.isEnemyChargingSpecial = false;
-    this.specialParticles.stop();
     this.drawSpecialChargeBar(0);
 
     this.isPlayerAttacking = false;
     this.tweens.killTweensOf(this.playerContainer);
+    this.tweens.killTweensOf(this.pSprite);
     this.playerContainer.setX(this.cameras.main.width * 0.25);
     this.playerContainer.setAngle(0);
-    this.playerContainer.setY(this.cameras.main.height * 0.65);
+    this.playerContainer.setY(this.cameras.main.height * 0.65 + 200);
     this.playerContainer.setAlpha(1);
-    const keyBase = this.activeChar === 'aventurero' ? 'aventurero' : 'knight';
+    this.pSprite.setX(0);
+    const keyBase = this.activeChar === 'warrior' ? 'knight' : 'mage';
     this.pSprite.play(`${keyBase}_idle_anim`, true);
 
 
 
     this.tweens.add({
       targets: this.enemyContainer,
-      scaleY: 0.1,
-      scaleX: 1.2,
       alpha: 0,
+      duration: 350,
+      ease: 'Quad.easeIn'
+    });
+
+    this.tweens.add({
+      targets: this.eSprite,
+      scaleY: 0.1,
+      scaleX: this.eSprite.scaleX * 1.2,
       y: '+=20',
       duration: 350,
       ease: 'Quad.easeIn',
       onComplete: () => {
-        const isBoss = this.currentStage % 10 === 0;
+        const isBoss = this.currentStageProgress === 9;
         const baseGold = Math.round(5 * this.currentStage * (1 + (this.playerStats.level - 1) * 0.15));
         let goldReward = isBoss ? baseGold * 2.5 : baseGold;
 
@@ -1119,18 +1169,18 @@ export class IdleGameScene extends Phaser.Scene {
         }
 
         if (droppedChest) {
-          const chestText = this.add.text(this.enemyContainer.x, this.enemyContainer.y - 60, '🎁', {
-            fontSize: '24px'
-          }).setOrigin(0.5);
+          const chestSprite = this.add.image(this.enemyContainer.x, this.enemyContainer.y - 60, 'chest_icon').setOrigin(0.5);
+          // Need to scale the icon appropriately, it is likely small
+          chestSprite.setScale(2.5);
           this.tweens.add({
-            targets: chestText,
+            targets: chestSprite,
             y: '-=60',
             alpha: 0,
-            scale: 1.5,
+            scale: 3.5, // slightly larger as it floats up
             duration: 900,
             ease: 'Cubic.easeOut',
             onComplete: () => {
-              chestText.destroy();
+              chestSprite.destroy();
             }
           });
         }
@@ -1154,7 +1204,7 @@ export class IdleGameScene extends Phaser.Scene {
 
     this.enemyContainer.setScale(1);
     this.enemyContainer.setAlpha(0);
-    this.enemyContainer.setY(this.cameras.main.height * 0.65);
+    this.enemyContainer.setY(this.cameras.main.height * 0.65 + 200);
 
     this.drawEnemy();
     this.updateEnemyHpBar();
@@ -1191,14 +1241,16 @@ export class IdleGameScene extends Phaser.Scene {
 
   private respawnPlayer() {
     this.tweens.killTweensOf(this.playerContainer);
+    this.tweens.killTweensOf(this.pSprite);
     this.isPlayerDead = false;
     this.isPlayerAttacking = false;
     this.playerHp = this.playerMaxHp;
     
     this.playerContainer.setX(this.cameras.main.width * 0.25);
     this.playerContainer.setAngle(0);
-    this.playerContainer.setY(this.cameras.main.height * 0.65);
+    this.playerContainer.setY(this.cameras.main.height * 0.65 + 200);
     this.playerContainer.setAlpha(1);
+    this.pSprite.setX(0);
 
     this.updatePlayerHpBar();
     this.drawPlayerCharacter();
@@ -1223,19 +1275,27 @@ export class IdleGameScene extends Phaser.Scene {
       this.playerHp += (this.playerMaxHp - oldMax);
     }
     
+    const prevStageProgress = this.currentStageProgress;
     this.currentStage = newSave.stage;
+    this.currentStageProgress = newSave.stageProgress ?? 1;
+    
+    if (prevStage !== this.currentStage || prevStageProgress !== this.currentStageProgress) {
+      this.events.emit('stage-changed-ui', this.currentStage, this.currentStageProgress);
+    }
 
     // If stage changed or character changed, restore everything
     if (prevStage !== this.currentStage || prevChar !== this.activeChar) {
       this.tweens.killTweensOf(this.playerContainer);
+      this.tweens.killTweensOf(this.pSprite);
       this.isPlayerAttacking = false;
       this.playerContainer.setX(this.cameras.main.width * 0.25);
 
       this.playerHp = this.playerMaxHp;
       this.isPlayerDead = false;
       this.playerContainer.setAngle(0);
-      this.playerContainer.setY(this.cameras.main.height * 0.65);
+      this.playerContainer.setY(this.cameras.main.height * 0.65 + 200);
       this.playerContainer.setAlpha(1);
+      this.pSprite.setX(0);
 
 
 
@@ -1244,7 +1304,6 @@ export class IdleGameScene extends Phaser.Scene {
       this.enemyAttackTimer = 0;
       this.enemySpecialAttackTimer = 0;
       this.isEnemyChargingSpecial = false;
-      this.specialParticles.stop();
       this.drawSpecialChargeBar(0);
 
       this.spawnNewEnemy();
@@ -1257,7 +1316,9 @@ export class IdleGameScene extends Phaser.Scene {
         this.startStageTransition(this.currentStage);
       }
     } else {
-      this.drawPlayerCharacter();
+      if (!this.isPlayerAttacking) {
+        this.drawPlayerCharacter();
+      }
     }
 
     this.updatePlayerHpBar();
@@ -1297,17 +1358,17 @@ export class IdleGameScene extends Phaser.Scene {
     const titleText = isBoss ? `${stageLabel} : ¡JEFE DE LA TORRE!` : stageLabel;
     const subtitleText = isBoss ? '¡Una criatura formidable bloquea tu camino!' : '¡Los monstruos de la torre atacan!';
 
-    const title = this.add.text(width / 2, height * 0.47, titleText, {
-      fontFamily: 'Outfit, Inter, sans-serif',
-      fontSize: isBoss ? '24px' : '20px',
+    const title = this.add.text(width / 2, height * 0.46, titleText, {
+      fontFamily: 'MatchupPro, sans-serif',
+      fontSize: isBoss ? '48px' : '40px',
       fontStyle: '900',
       color: isBoss ? '#ff1744' : '#c084fc',
       shadow: { color: '#000000', blur: 4, stroke: true, fill: true }
     }).setOrigin(0.5);
 
-    const subtitle = this.add.text(width / 2, height * 0.54, subtitleText, {
-      fontFamily: 'Outfit, Inter, sans-serif',
-      fontSize: '11px',
+    const subtitle = this.add.text(width / 2, height * 0.55, subtitleText, {
+      fontFamily: 'MatchupPro, sans-serif',
+      fontSize: '20px',
       fontStyle: 'bold',
       color: '#94a3b8'
     }).setOrigin(0.5);

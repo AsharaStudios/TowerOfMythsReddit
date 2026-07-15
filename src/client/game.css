@@ -1,0 +1,80 @@
+@reference "tailwindcss";
+
+/* Class Selection Menu */
+.class-selection-overlay {
+  @apply flex min-h-screen flex-col items-center justify-center p-4 relative overflow-hidden;
+  background-color: #c3a479;
+  color: #2c1d11;
+}
+
+.class-selection-container {
+  @apply w-full max-w-lg rounded-sm p-1 shadow-2xl relative;
+  border: 12px solid #382b22;
+  background-color: #42443a;
+}
+
+.class-selection-panel {
+  @apply rounded-sm p-4 text-center;
+  border: 4px solid #29221a;
+  background-color: #282723;
+}
+
+.class-selection-title {
+  @apply text-xl font-black tracking-widest mb-8 uppercase font-mono;
+  color: #d6c7b3;
+  text-shadow: 2px 2px 0px #000;
+}
+
+.class-selection-characters {
+  @apply flex items-center justify-center gap-12 mb-8 h-48 -translate-y-17;
+}
+
+.class-char-wrapper {
+  @apply relative transition-all pointer-events-none;
+}
+
+.class-char-wrapper.active {
+  @apply opacity-100;
+  filter: drop-shadow(0 0 15px rgba(255, 255, 255, 0.2));
+  transform: scale(4.5);
+}
+
+.class-char-wrapper.inactive {
+  @apply opacity-40 grayscale;
+  transform: scale(4);
+}
+
+.class-char-img {
+  @apply h-24 w-24 object-contain pointer-events-none;
+  image-rendering: pixelated;
+}
+
+.class-char-img.archer {
+  transform: scaleX(-1);
+}
+
+.class-buttons-container {
+  @apply flex items-center justify-center gap-4 mb-4;
+}
+
+.class-btn {
+  @apply px-4 py-2 font-black font-mono tracking-widest uppercase transition-all;
+  border: 4px solid #1e1914;
+}
+
+.class-btn.active {
+  background-color: #5b4d40;
+  color: #ffdf99;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5);
+}
+
+.class-btn.inactive {
+  background-color: #29221a;
+  color: #867666;
+}
+
+.class-confirm-btn {
+  @apply mt-2 w-full px-4 py-3 font-black font-mono tracking-widest uppercase transition-all shadow-md active:scale-95 text-white hover:bg-emerald-600 bg-emerald-700;
+  border: 4px solid #29221a;
+  box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.3);
+}

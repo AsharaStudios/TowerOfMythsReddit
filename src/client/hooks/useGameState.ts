@@ -4,22 +4,12 @@ import type { GameSave, InitResponse, SaveResponse, EquipmentSlot, EquipmentItem
 
 const DEFAULT_SAVE: GameSave = {
   gold: 0,
-  activeChar: 'aventurero',
+  activeChar: 'warrior',
   stage: 1,
   maxStage: 1,
+  stageProgress: 0,
   inventory: [],
-  aventurero: {
-    level: 1,
-    maxHp: 100,
-    atk: 10,
-    def: 10,
-    attackSpeed: 1.2,
-    xp: 0,
-    skills: [],
-    skillLevels: {},
-    equipped: {},
-  },
-  lanzero: {
+  warrior: {
     level: 1,
     maxHp: 180,
     atk: 16,
@@ -30,7 +20,7 @@ const DEFAULT_SAVE: GameSave = {
     skillLevels: {},
     equipped: {},
   },
-  arquera: {
+  archer: {
     level: 1,
     maxHp: 80,
     atk: 24,
@@ -67,10 +57,10 @@ export const useGameState = () => {
         const loadedSave: GameSave = {
           ...data.save,
           maxStage: data.save.maxStage || data.save.stage || 1,
+          stageProgress: data.save.stageProgress || 0,
           inventory: data.save.inventory || [],
-          aventurero: { ...data.save.aventurero, xp: data.save.aventurero.xp || 0, skills: data.save.aventurero.skills || [], skillLevels: data.save.aventurero.skillLevels || {}, equipped: data.save.aventurero.equipped || {} },
-          lanzero: { ...data.save.lanzero, xp: data.save.lanzero.xp || 0, skills: data.save.lanzero.skills || [], skillLevels: data.save.lanzero.skillLevels || {}, equipped: data.save.lanzero.equipped || {} },
-          arquera: { ...data.save.arquera, xp: data.save.arquera.xp || 0, skills: data.save.arquera.skills || [], skillLevels: data.save.arquera.skillLevels || {}, equipped: data.save.arquera.equipped || {} },
+          warrior: { ...data.save.warrior, xp: data.save.warrior?.xp || 0, skills: data.save.warrior?.skills || [], skillLevels: data.save.warrior?.skillLevels || {}, equipped: data.save.warrior?.equipped || {} },
+          archer: { ...data.save.archer, xp: data.save.archer?.xp || 0, skills: data.save.archer?.skills || [], skillLevels: data.save.archer?.skillLevels || {}, equipped: data.save.archer?.equipped || {} },
         };
         setSave(loadedSave);
         setUsername(data.username);
@@ -83,7 +73,7 @@ export const useGameState = () => {
           setMarketPost(null);
         }
 
-        if ((data.offlineGoldEarned || data.offlineXpEarned) && data.offlineTimeSeconds) {
+        if (data.offlineTimeSeconds && data.offlineTimeSeconds > 0 && data.save.hasChosenClass) {
           setOfflineProgress({
             gold: data.offlineGoldEarned || 0,
             xp: data.offlineXpEarned || 0,
@@ -116,15 +106,51 @@ export const useGameState = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(stateToSave),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => null);
+        if (errorData?.message === 'wiped') {
+          void loadState();
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data: SaveResponse = await res.json();
-      if (data.status === 'success') {
-        // Updated state saved successfully
+      if (data.status === 'success' && data.save) {
+        setSave(prev => {
+          const newSave = { ...prev };
+          
+          // 1. Sync claimable sales
+          newSave.claimableSales = data.save.claimableSales;
+          
+          // 2. Sync inventory safely
+          if (prev.inventory && data.save.inventory) {
+            const serverIds = new Set(data.save.inventory.map(i => i.id));
+            
+            // Remove items that the server removed (e.g. sold on market)
+            newSave.inventory = prev.inventory.filter(item => {
+              if (item.isListed && !serverIds.has(item.id)) {
+                return false;
+              }
+              return true;
+            });
+            
+            // Add items that the server added (e.g. recently bought items rescued by server)
+            const localIds = new Set(newSave.inventory.map(i => i.id));
+            for (const serverItem of data.save.inventory) {
+              if (('boughtAt' in serverItem) && !localIds.has(serverItem.id)) {
+                newSave.inventory.push(serverItem);
+              }
+            }
+          }
+          
+          lastSavedRef.current = JSON.stringify(newSave);
+          return newSave;
+        });
       }
     } catch (err) {
       console.error('Failed to save state to server', err);
     }
-  }, []);
+  }, [loadState]);
 
   // Save debouncing or periodic autosave
   const lastSavedRef = useRef<string>(JSON.stringify(DEFAULT_SAVE));
@@ -149,7 +175,7 @@ export const useGameState = () => {
     void persistState(updatedSave);
   }, [persistState]);
 
-  const selectCharacter = useCallback((char: 'aventurero' | 'lanzero' | 'arquera') => {
+  const selectCharacter = useCallback((char: 'warrior' | 'archer') => {
     setSave(prev => {
       const updated = { ...prev, activeChar: char };
       triggerSave(updated);
@@ -176,14 +202,23 @@ export const useGameState = () => {
       let nextStage = prev.stage;
       let nextMaxStage = currentMaxStage;
 
-      if (prev.stage === currentMaxStage) {
-        if (currentMaxStage < 10) {
-          nextStage = prev.stage + 1;
-          nextMaxStage = nextStage;
+      let nextStageProgress = (prev.stageProgress || 0) + 1;
+
+      if (nextStageProgress >= 10) {
+        nextStageProgress = 0;
+        if (prev.stage === currentMaxStage) {
+          if (currentMaxStage < 10) {
+            nextStage = prev.stage + 1;
+            nextMaxStage = nextStage;
+          }
+        } else {
+          // If farming old stages, we don't automatically jump to the next stage unless they just beat the max stage.
+          // Wait, actually let's just reset progress to 0 and let them farm it again, or move them forward?
+          // The user usually manually selects stages. We'll leave them on the current stage but reset progress.
         }
       }
 
-      const isBoss = prev.stage % 10 === 0;
+      const isBoss = nextStageProgress === 0;
       const baseXp = Math.round(4 * prev.stage);
       const xpGained = isBoss ? baseXp * 3 : baseXp;
 
@@ -225,6 +260,7 @@ export const useGameState = () => {
         gold: prev.gold + goldGained,
         stage: nextStage,
         maxStage: nextMaxStage,
+        stageProgress: nextStageProgress,
         inventory,
         nextDropRollTime: nextRollTime,
         [activeChar]: updatedChar,
@@ -244,6 +280,7 @@ export const useGameState = () => {
       const updated = {
         ...prev,
         stage: nextStage,
+        stageProgress: 0,
       };
       triggerSave(updated);
       return updated;
@@ -254,13 +291,13 @@ export const useGameState = () => {
     setSave(prev => {
       const cappedStage = Math.min(10, stageNum);
       if (prev.stage === cappedStage) return prev;
-      const updated = { ...prev, stage: cappedStage };
+      const updated = { ...prev, stage: cappedStage, stageProgress: 1 };
       triggerSave(updated);
       return updated;
     });
   }, [triggerSave]);
 
-  const unlockSkill = useCallback((char: 'aventurero' | 'lanzero' | 'arquera', skillId: string) => {
+  const unlockSkill = useCallback((char: 'warrior' | 'archer', skillId: string) => {
     setSave(prev => {
       const charData = prev[char];
 
@@ -340,7 +377,7 @@ export const useGameState = () => {
 
   const giveModChest = useCallback(() => {
     setSave(prev => {
-      const isBoss = prev.stage % 10 === 0;
+      const isBoss = prev.stageProgress === 9;
       const newItem = generateRandomEquipment(prev.stage, prev.activeChar, isBoss, false);
       const inventory = prev.inventory ? [...prev.inventory, newItem] : [newItem];
       const updated = { ...prev, inventory };
@@ -397,6 +434,26 @@ export const useGameState = () => {
      }
   }, [triggerSave]);
 
+  const claimMarketGold = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/market/claim', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.status === 'success' && data.save) {
+          triggerSave(data.save);
+          return true;
+        }
+      }
+      return false;
+    } catch(e) {
+      console.error(e);
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, [triggerSave]);
+
   const cancelMarketItem = useCallback(async (targetPostId?: string) => {
      setLoading(true);
      try {
@@ -423,6 +480,47 @@ export const useGameState = () => {
        setLoading(false);
      }
   }, [triggerSave]);
+
+  const adminWipeData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/wipe-data', { method: 'POST' });
+      if (res.ok) {
+        console.log("Global wipe triggered. All players will be reset on their next load.");
+        await loadState(); // reload our own state to see it wipe
+        return true;
+      } else {
+        const data = await res.json().catch(() => null);
+        console.error(`Failed to wipe data: ${data?.message || res.status}`);
+        return false;
+      }
+    } catch (e) {
+      console.error(`Network error wiping data: ${e}`);
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, [loadState]);
+
+  const adminClearMarket = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/clear-market', { method: 'POST' });
+      if (res.ok) {
+        console.log("Market cleared globally.");
+        return true;
+      } else {
+        const data = await res.json().catch(() => null);
+        console.error(`Failed to clear market: ${data?.message || res.status}`);
+        return false;
+      }
+    } catch (e) {
+      console.error(`Network error clearing market: ${e}`);
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const clearOfflineProgress = useCallback(() => {
     setOfflineProgress(null);
@@ -451,6 +549,7 @@ export const useGameState = () => {
       if (!itemToEquip || itemToEquip.isListed) return prev;
 
       const activeChar = prev.activeChar;
+      if (itemToEquip.classRestriction && itemToEquip.classRestriction !== activeChar) return prev;
       const charData = prev[activeChar];
       const equipped = charData.equipped || {};
 
@@ -576,7 +675,10 @@ export const useGameState = () => {
     giveModChest,
     sellItem,
     buyMarketItem,
+    claimMarketGold,
     cancelMarketItem,
+    adminWipeData,
+    adminClearMarket,
     loadMarketListings,
     forgeItems,
     handlePlayerDefeated,

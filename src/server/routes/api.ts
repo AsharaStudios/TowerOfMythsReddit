@@ -10,22 +10,11 @@ type ErrorResponse = {
 
 const DEFAULT_SAVE: GameSave = {
   gold: 0,
-  activeChar: 'aventurero',
+  activeChar: 'warrior',
   stage: 1,
   maxStage: 1,
   inventory: [],
-  aventurero: {
-    level: 1,
-    maxHp: 100,
-    atk: 10,
-    def: 10,
-    attackSpeed: 1.2,
-    xp: 0,
-    skills: [],
-    skillLevels: {},
-    equipped: {},
-  },
-  lanzero: {
+  warrior: {
     level: 1,
     maxHp: 180,
     atk: 16,
@@ -36,7 +25,7 @@ const DEFAULT_SAVE: GameSave = {
     skillLevels: {},
     equipped: {},
   },
-  arquera: {
+  archer: {
     level: 1,
     maxHp: 80,
     atk: 24,
@@ -70,8 +59,12 @@ api.get('/init', async (c) => {
     const subredditName = context.subredditName ?? 'unknown';
     // Load progress specific to this user globally
     const saveKey = `save:global:${subredditName}:${username}`;
+    // Check global wipe generation
+    const wipeGenStr = await redis.get(`global_wipe_generation:${subredditName}`) || '0';
+    const currentWipeGen = parseInt(wipeGenStr, 10);
+
     let rawSave = await redis.get(saveKey);
-    let save: GameSave = DEFAULT_SAVE;
+    let save: GameSave = { ...DEFAULT_SAVE, wipeGeneration: currentWipeGen };
 
     if (!rawSave) {
       // Migration from old post-specific save
@@ -90,13 +83,22 @@ api.get('/init', async (c) => {
           ...DEFAULT_SAVE,
           ...save,
           inventory: save.inventory || [],
-          aventurero: { ...DEFAULT_SAVE.aventurero, ...save.aventurero, xp: save.aventurero?.xp || 0, skills: save.aventurero?.skills || [], skillLevels: save.aventurero?.skillLevels || {}, equipped: save.aventurero?.equipped || {} },
-          lanzero: { ...DEFAULT_SAVE.lanzero, ...save.lanzero, xp: save.lanzero?.xp || 0, skills: save.lanzero?.skills || [], skillLevels: save.lanzero?.skillLevels || {}, equipped: save.lanzero?.equipped || {} },
-          arquera: { ...DEFAULT_SAVE.arquera, ...save.arquera, xp: save.arquera?.xp || 0, skills: save.arquera?.skills || [], skillLevels: save.arquera?.skillLevels || {}, equipped: save.arquera?.equipped || {} },
+          warrior: { ...DEFAULT_SAVE.warrior, ...save.warrior, xp: save.warrior?.xp || 0, skills: save.warrior?.skills || [], skillLevels: save.warrior?.skillLevels || {}, equipped: save.warrior?.equipped || {} },
+          archer: { ...DEFAULT_SAVE.archer, ...save.archer, xp: save.archer?.xp || 0, skills: save.archer?.skills || [], skillLevels: save.archer?.skillLevels || {}, equipped: save.archer?.equipped || {} },
         };
+        // Check for wipe. Undefined defaults to 0.
+        if ((save.wipeGeneration || 0) !== currentWipeGen) {
+          save = { ...DEFAULT_SAVE, wipeGeneration: currentWipeGen };
+          await redis.set(saveKey, JSON.stringify(save));
+        }
       } catch (e) {
         console.error('Failed to parse save, resetting to default', e);
+        save = { ...DEFAULT_SAVE, wipeGeneration: currentWipeGen };
+        await redis.set(saveKey, JSON.stringify(save));
       }
+    } else {
+      // First time save creation
+      await redis.set(saveKey, JSON.stringify(save));
     }
 
     let offlineGoldEarned = 0;
@@ -108,7 +110,7 @@ api.get('/init', async (c) => {
     if (save.lastSaveTime) {
       const diffMs = Date.now() - save.lastSaveTime;
       const diffSec = Math.floor(diffMs / 1000);
-      if (diffSec >= 10) {
+      if (diffSec >= 1) {
         const farmStage = Math.max(1, save.stage - 1);
         const enemyHp = Math.round(70 * Math.pow(1.22, farmStage));
         const activeChar = save.activeChar;
@@ -179,11 +181,9 @@ api.get('/init', async (c) => {
           }
         }
 
-        if (offlineGoldEarned > 0 || offlineXpEarned > 0) {
-          save.gold += offlineGoldEarned;
-          save.lastSaveTime = Date.now();
-          await redis.set(saveKey, JSON.stringify(save));
-        }
+        save.gold += offlineGoldEarned;
+        save.lastSaveTime = Date.now();
+        await redis.set(saveKey, JSON.stringify(save));
       }
     }
 
@@ -210,6 +210,9 @@ api.get('/init', async (c) => {
       const rawMarket = await redis.get(`market:${postId}`);
       if (rawMarket) {
         marketPost = JSON.parse(rawMarket);
+        if (marketPost && (marketPost.wipeGeneration || 0) !== currentWipeGen) {
+          marketPost.status = 'cancelled';
+        }
       }
     } catch (e) {
       console.error('Failed to parse market post', e);
@@ -225,7 +228,7 @@ api.get('/init', async (c) => {
       offlineXpEarned: offlineXpEarned > 0 ? offlineXpEarned : undefined,
       offlineLevelUp: offlineLevelUp > 0 ? offlineLevelUp : undefined,
       offlineItemsDropped: offlineItemsDropped.length > 0 ? offlineItemsDropped : undefined,
-      offlineTimeSeconds: offlineGoldEarned > 0 ? offlineTimeSeconds : undefined,
+      offlineTimeSeconds: offlineTimeSeconds > 0 ? offlineTimeSeconds : undefined,
       marketPost,
     });
   } catch (error) {
@@ -238,6 +241,66 @@ api.get('/init', async (c) => {
       { status: 'error', message: errorMessage },
       400
     );
+  }
+});
+
+api.post('/admin/wipe-data', async (c) => {
+  const { postId } = context;
+  if (!postId) return c.json<ErrorResponse>({ status: 'error', message: 'No postId' }, 400);
+
+  try {
+    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const subredditName = context.subredditName ?? 'unknown';
+
+    let isMod = false;
+    if (context.subredditName) {
+      const modsList = await reddit.getModerators({
+        subredditName: context.subredditName,
+      }).all();
+      isMod = modsList.some(m => m.username === username);
+    }
+    
+    if (!isMod) return c.json<ErrorResponse>({ status: 'error', message: 'Not authorized' }, 403);
+
+    const wipeGenKey = `global_wipe_generation:${subredditName}`;
+    const wipeGenStr = await redis.get(wipeGenKey) || '0';
+    const nextWipeGen = parseInt(wipeGenStr, 10) + 1;
+    
+    // Increment the global generation
+    await redis.set(wipeGenKey, nextWipeGen.toString());
+    
+    // Clear the global market index
+    await redis.del('market:global_listings');
+    
+    return c.json({ status: 'success' });
+  } catch (e) {
+    return c.json<ErrorResponse>({ status: 'error', message: 'Failed to wipe data' }, 500);
+  }
+});
+
+api.post('/admin/clear-market', async (c) => {
+  const { postId } = context;
+  if (!postId) return c.json<ErrorResponse>({ status: 'error', message: 'No postId' }, 400);
+
+  try {
+    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+
+    let isMod = false;
+    if (context.subredditName) {
+      const modsList = await reddit.getModerators({
+        subredditName: context.subredditName,
+      }).all();
+      isMod = modsList.some(m => m.username === username);
+    }
+    
+    if (!isMod) return c.json<ErrorResponse>({ status: 'error', message: 'Not authorized' }, 403);
+
+    // Clear the global market index
+    await redis.del('market:global_listings');
+    
+    return c.json({ status: 'success' });
+  } catch (e) {
+    return c.json<ErrorResponse>({ status: 'error', message: 'Failed to clear market' }, 500);
   }
 });
 
@@ -259,17 +322,64 @@ api.post('/save', async (c) => {
     const saveKey = `save:global:${subredditName}:${username}`;
     const body = await c.req.json<GameSave>();
     
+    const wipeGenStr = await redis.get(`global_wipe_generation:${subredditName}`) || '0';
+    const currentWipeGen = parseInt(wipeGenStr, 10);
+
+    if ((body.wipeGeneration || 0) !== currentWipeGen) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'wiped' }, 400);
+    }
+
+    // Fetch existing save to prevent client from overwriting server-authoritative fields (like claimableSales and sold items)
+    const rawExisting = await redis.get(saveKey);
+    let existingSave: GameSave | null = null;
+    if (rawExisting) {
+      existingSave = JSON.parse(rawExisting);
+      
+      // Preserve claimableSales from the server (client never adds to this, only server does)
+      body.claimableSales = existingSave.claimableSales || [];
+      
+      // Prevent "ghost" items from returning to seller's inventory
+      // If client submits an item as isListed=true, but the server no longer has it in inventory, it was sold!
+      if (body.inventory && existingSave.inventory) {
+        const existingIds = new Set(existingSave.inventory.map((i: any) => i.id));
+        body.inventory = body.inventory.filter((item: any) => {
+          if (item.isListed && !existingIds.has(item.id)) {
+            return false; // Item was sold, do not save it back!
+          }
+          return true;
+        });
+
+        // Restore items that were BOUGHT very recently (last 60s) but missing from client
+        // This prevents the buyer's autosave from erasing their own purchase
+        const recentBoughtItems = existingSave.inventory.filter((i: any) => i.boughtAt && (Date.now() - i.boughtAt < 60000));
+        if (recentBoughtItems.length > 0) {
+          const clientIds = new Set(body.inventory.map((i: any) => i.id));
+          for (const item of recentBoughtItems) {
+            if (!clientIds.has(item.id)) {
+              body.inventory.push(item);
+            }
+          }
+        }
+      }
+    }
+
     // Simple verification/fallback
     const save: GameSave = {
       gold: typeof body.gold === 'number' ? body.gold : 0,
-      activeChar: ['aventurero', 'lanzero', 'arquera'].includes(body.activeChar) ? body.activeChar : 'aventurero',
+      activeChar: ['warrior', 'archer', 'aventurero', 'lanzero', 'arquera'].includes(body.activeChar) ? body.activeChar : 'warrior',
+      hasChosenClass: body.hasChosenClass === true,
       stage: typeof body.stage === 'number' ? body.stage : 1,
       maxStage: typeof body.maxStage === 'number' ? body.maxStage : undefined,
       inventory: body.inventory || [],
-      aventurero: body.aventurero || DEFAULT_SAVE.aventurero,
-      lanzero: body.lanzero || DEFAULT_SAVE.lanzero,
-      arquera: body.arquera || DEFAULT_SAVE.arquera,
+      warrior: body.warrior || DEFAULT_SAVE.warrior,
+      archer: body.archer || DEFAULT_SAVE.archer,
+      aventurero: body.aventurero,
+      lanzero: body.lanzero,
+      arquera: body.arquera,
       lastSaveTime: Date.now(),
+      wipeGeneration: currentWipeGen,
+      claimableSales: body.claimableSales,
+      nextDropRollTime: body.nextDropRollTime,
     };
 
     await redis.set(saveKey, JSON.stringify(save));
@@ -327,33 +437,24 @@ api.post('/cheat-level-4', async (c) => {
     const saveKey = `save:global:${subredditName}:${username}`;
     const cheatSave: GameSave = {
       gold: 100,
-      activeChar: 'aventurero',
+      activeChar: 'warrior',
       stage: 1,
       maxStage: 1,
       inventory: [],
-      aventurero: {
+      warrior: {
         level: 4,
         xp: 209,
-        maxHp: 109,
-        atk: 10, def: 5,
-        attackSpeed: 1.2,
-        skills: [],
-        skillLevels: {},
-        equipped: {},
-      },
-      lanzero: {
-        level: 1,
         maxHp: 180,
-        atk: 10, def: 5,
+        atk: 16, def: 15,
         attackSpeed: 0.6,
         skills: [],
         skillLevels: {},
         equipped: {},
       },
-      arquera: {
+      archer: {
         level: 1,
         maxHp: 80,
-        atk: 10, def: 5,
+        atk: 24, def: 5,
         attackSpeed: 0.8,
         skills: [],
         skillLevels: {},
@@ -392,7 +493,7 @@ api.post('/market/sell', async (c) => {
 
     // 1. Create Reddit Post
     const customPost = await reddit.submitCustomPost({
-      title: `[MERCADO] ${item.name} por ${body.price.toLocaleString()} Oro`,
+      title: `[MARKET] ${item.name} for ${body.price.toLocaleString()} Gold`,
       subredditName: context.subredditName,
     });
 
@@ -402,11 +503,15 @@ api.post('/market/sell', async (c) => {
     await redis.set(saveKey, JSON.stringify(save));
 
     // 3. Save market data in redis
+    const wipeGenStr = await redis.get(`global_wipe_generation:${subredditName}`) || '0';
+    const currentWipeGen = parseInt(wipeGenStr, 10);
+    
     const marketData: import('../../shared/api').MarketPostData = {
       seller: username,
       item,
       price: body.price,
-      status: 'for_sale'
+      status: 'for_sale',
+      wipeGeneration: currentWipeGen
     };
     await redis.set(`market:${customPost.id}`, JSON.stringify(marketData));
     await redis.zAdd('market:global_listings', { member: customPost.id, score: Date.now() });
@@ -491,6 +596,13 @@ api.post('/market/buy', async (c) => {
     if (!rawMarket) return c.json<ErrorResponse>({ status: 'error', message: 'Market post not found' }, 400);
 
     const marketData: import('../../shared/api').MarketPostData = JSON.parse(rawMarket);
+    
+    const wipeGenStr = await redis.get(`global_wipe_generation:${subredditName}`) || '0';
+    const currentWipeGen = parseInt(wipeGenStr, 10);
+    if ((marketData.wipeGeneration || 0) !== currentWipeGen) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'This item no longer exists (data wiped)' }, 400);
+    }
+
     if (marketData.status !== 'for_sale') {
       return c.json<ErrorResponse>({ status: 'error', message: 'Item is already sold' }, 400);
     }
@@ -510,16 +622,22 @@ api.post('/market/buy', async (c) => {
 
     // 2. Deduct gold and add item to buyer
     buyerSave.gold -= marketData.price;
-    const boughtItem = { ...marketData.item, isListed: false, listedPostId: undefined };
+    const boughtItem = { ...marketData.item, isListed: false, listedPostId: undefined, boughtAt: Date.now() };
     buyerSave.inventory = buyerSave.inventory ? [...buyerSave.inventory, boughtItem] : [boughtItem];
     await redis.set(buyerSaveKey, JSON.stringify(buyerSave));
 
-    // 3. Add gold to seller and remove item from their inventory
+    // 3. Add to seller's claimable sales and remove item from their inventory
     const sellerSaveKey = `save:global:${subredditName}:${marketData.seller}`;
     const rawSellerSave = await redis.get(sellerSaveKey);
     if (rawSellerSave) {
       const sellerSave: GameSave = JSON.parse(rawSellerSave);
-      sellerSave.gold += marketData.price;
+      sellerSave.claimableSales = sellerSave.claimableSales || [];
+      sellerSave.claimableSales.push({
+        itemName: marketData.item.name,
+        price: marketData.price,
+        timestamp: Date.now(),
+        rarity: marketData.item.rarity
+      });
       sellerSave.inventory = (sellerSave.inventory || []).filter(i => i.id !== marketData.item.id);
       await redis.set(sellerSaveKey, JSON.stringify(sellerSave));
     }
@@ -535,20 +653,53 @@ api.post('/market/buy', async (c) => {
   }
 });
 
+api.post('/market/claim', async (c) => {
+  try {
+    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const subredditName = context.subredditName ?? 'unknown';
+    
+    const saveKey = `save:global:${subredditName}:${username}`;
+    const rawSave = await redis.get(saveKey);
+    if (!rawSave) return c.json<ErrorResponse>({ status: 'error', message: 'Save not found' }, 400);
+    
+    const save: GameSave = JSON.parse(rawSave);
+    if (!save.claimableSales || save.claimableSales.length === 0) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'Nothing to claim' }, 400);
+    }
+    
+    let totalClaimed = 0;
+    for (const sale of save.claimableSales) {
+      totalClaimed += sale.price;
+    }
+    
+    save.gold += totalClaimed;
+    save.claimableSales = [];
+    
+    await redis.set(saveKey, JSON.stringify(save));
+    return c.json({ status: 'success', save });
+  } catch (e) {
+    return c.json<ErrorResponse>({ status: 'error', message: 'Failed to claim gold' }, 500);
+  }
+});
+
 api.get('/market/listings', async (c) => {
   try {
-    const listingIds = await redis.zRange('market:global_listings', 0, 99, { by: 'rank' });
+    const listingIds = await redis.zRange('market:global_listings', 0, 99);
     if (!listingIds || listingIds.length === 0) {
       return c.json({ status: 'success', listings: [] });
     }
     
     const rawListings = await Promise.all(listingIds.map(id => redis.get(`market:${id.member}`)));
     
+    const wipeGenStr = await redis.get(`global_wipe_generation:${context.subredditName ?? 'unknown'}`) || '0';
+    const currentWipeGen = parseInt(wipeGenStr, 10);
+    
     const listings = rawListings
       .map((raw, idx) => {
         if (!raw || !listingIds || !listingIds[idx]) return null;
         try {
           const parsed = JSON.parse(raw);
+          if ((parsed.wipeGeneration || 0) !== currentWipeGen) return null;
           parsed.postId = listingIds[idx].member as `t3_${string}`;
           return parsed;
         } catch {

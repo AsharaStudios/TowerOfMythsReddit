@@ -19,7 +19,7 @@ export type EquipmentItem = {
   itemLevel: number;
   rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
   stats: { type: StatType; value: number }[];
-  classRestriction?: 'aventurero' | 'lanzero' | 'arquera';
+  classRestriction?: 'warrior' | 'archer';
   isListed?: boolean;
   listedPostId?: string;
 };
@@ -38,15 +38,21 @@ export type CharacterSave = {
 
 export type GameSave = {
   gold: number;
-  activeChar: 'aventurero' | 'lanzero' | 'arquera';
+  activeChar: 'warrior' | 'archer' | 'aventurero' | 'lanzero' | 'arquera';
+  hasChosenClass?: boolean;
   stage: number;
   maxStage?: number;
-  aventurero: CharacterSave;
-  lanzero: CharacterSave;
-  arquera: CharacterSave;
+  stageProgress?: number;
+  warrior?: CharacterSave;
+  archer?: CharacterSave;
+  aventurero?: CharacterSave;
+  lanzero?: CharacterSave;
+  arquera?: CharacterSave;
   lastSaveTime?: number;
   inventory?: EquipmentItem[];
   nextDropRollTime?: number;
+  wipeGeneration?: number;
+  claimableSales?: { itemName: string; price: number; timestamp: number; rarity: string; }[];
 };
 
 export type MarketPostData = {
@@ -54,6 +60,7 @@ export type MarketPostData = {
   item: EquipmentItem;
   price: number;
   status: 'for_sale' | 'sold' | 'cancelled';
+  wipeGeneration?: number;
 };
 
 export type InitResponse = {
@@ -89,68 +96,54 @@ export type ClassSkill = {
 };
 
 export const CLASS_SKILLS: Record<string, ClassSkill[]> = {
-  aventurero: [
+  warrior: [
     {
-      id: 'golpe_fuerte',
-      name: 'Golpe Fuerte',
-      description: 'Doble de daño base.',
-      baseCooldown: 5000,
-      costBase: 100,
-      costMultiplier: 1.5,
-      maxLevel: 50,
-      perLevelEffect: '+20% de daño',
-      icon: '💥',
-      unlockedAtLevel: 1
-    }
-  ],
-  lanzero: [
-    {
-      id: 'rafaga_lanza',
-      name: 'Ráfaga de Lanza',
-      description: 'Hace 3 veces el daño.',
+      id: 'spear_flurry',
+      name: 'Spear Flurry',
+      description: 'Deals 3x base damage.',
       baseCooldown: 6000,
       costBase: 150,
       costMultiplier: 1.5,
       maxLevel: 50,
-      perLevelEffect: '+30% de daño',
+      perLevelEffect: '+30% damage',
       icon: '🌪️',
-      unlockedAtLevel: 1
+      unlockedAtLevel: 5
     },
     {
-      id: 'impetu',
-      name: 'Ímpetu',
-      description: 'Defensa x2 durante 10s.',
+      id: 'momentum',
+      name: 'Momentum',
+      description: 'Defense x2 for 10s.',
       baseCooldown: 15000,
       costBase: 200,
       costMultiplier: 1.5,
       maxLevel: 50,
-      perLevelEffect: '+1 seg duración',
+      perLevelEffect: '+1 sec duration',
       icon: '🛡️',
       unlockedAtLevel: 15
     }
   ],
-  arquera: [
+  archer: [
     {
-      id: 'rafaga_flechas',
-      name: 'Ráfaga de Flechas',
-      description: 'Hace 3 veces el daño.',
+      id: 'arrow_volley',
+      name: 'Arrow Volley',
+      description: 'Deals 3x base damage.',
       baseCooldown: 6000,
       costBase: 150,
       costMultiplier: 1.5,
       maxLevel: 50,
-      perLevelEffect: '+30% de daño',
+      perLevelEffect: '+30% damage',
       icon: '🏹',
-      unlockedAtLevel: 1
+      unlockedAtLevel: 5
     },
     {
-      id: 'bendicion_viento',
-      name: 'Bendición del Viento',
-      description: 'Vel. Ataque x2 por 10s.',
+      id: 'wind_blessing',
+      name: 'Wind Blessing',
+      description: 'Attack Speed x2 for 10s.',
       baseCooldown: 15000,
       costBase: 200,
       costMultiplier: 1.5,
       maxLevel: 50,
-      perLevelEffect: '+1 seg duración',
+      perLevelEffect: '+1 sec duration',
       icon: '🍃',
       unlockedAtLevel: 15
     }
@@ -169,7 +162,7 @@ export function getSkillUpgradeCost(skill: ClassSkill, currentLevel: number): nu
   return Math.round(skill.costBase * Math.pow(skill.costMultiplier, currentLevel));
 }
 
-export function generateRandomEquipment(stage: number, activeChar: 'aventurero' | 'lanzero' | 'arquera', isBossDrop: boolean = false, isOffline: boolean = false, forcedRarity?: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary', forcedLevel?: number): EquipmentItem {
+export function generateRandomEquipment(stage: number, activeChar: 'warrior' | 'archer', isBossDrop: boolean = false, isOffline: boolean = false, forcedRarity?: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary', forcedLevel?: number): EquipmentItem {
   let slots: EquipmentSlot[] = ['casco', 'armadura', 'arma_principal', 'arma_secundaria', 'guantes', 'botas'];
   if (isBossDrop && !isOffline) {
     slots.push('anillo', 'collar', 'brazalete', 'aretes');
@@ -232,26 +225,26 @@ export function generateRandomEquipment(stage: number, activeChar: 'aventurero' 
     stats.push({ type: sType, value: val });
   }
 
-  let classRestriction: 'aventurero' | 'lanzero' | 'arquera' | undefined = undefined;
+  let classRestriction: 'warrior' | 'archer' | undefined = undefined;
   if (slot === 'arma_principal' || slot === 'arma_secundaria') {
-    const classes: ('aventurero' | 'lanzero' | 'arquera')[] = ['aventurero', 'lanzero', 'arquera'];
+    const classes: ('warrior' | 'archer')[] = ['warrior', 'archer'];
     classRestriction = classes[Math.floor(Math.random() * classes.length)];
   }
 
-  const namePrefix = rarity === 'common' ? 'Común' : rarity === 'uncommon' ? 'Poco Común' : rarity === 'rare' ? 'Raro' : 'Épico';
+  const namePrefix = rarity === 'common' ? 'Common' : rarity === 'uncommon' ? 'Uncommon' : rarity === 'rare' ? 'Rare' : 'Epic';
   
   const targetClass = classRestriction || activeChar;
   const slotNames: Record<EquipmentSlot, string[]> = {
-    casco: ['Yelmo', 'Capucha', 'Máscara'],
-    armadura: ['Peto', 'Coraza', 'Capa'],
-    arma_principal: targetClass === 'aventurero' ? ['Espada de Hierro', 'Espada Corta'] : targetClass === 'lanzero' ? ['Lanza de Combate', 'Pica'] : ['Arco Largo', 'Arco de Caza'],
-    arma_secundaria: targetClass === 'aventurero' ? ['Escudo de Madera', 'Escudo de Hierro'] : targetClass === 'lanzero' ? ['Escudo Ligero', 'Broquel'] : ['Carcaj', 'Flechas de Acero'],
-    guantes: ['Guanteletes', 'Guantes', 'Brazales'],
-    botas: ['Grebas', 'Botas', 'Sandalias'],
-    anillo: ['Anillo', 'Sortija'],
-    collar: ['Amuleto', 'Collar', 'Talismán'],
-    brazalete: ['Brazalete', 'Banda'],
-    aretes: ['Aretes', 'Pendientes']
+    casco: ['Helmet', 'Hood', 'Mask'],
+    armadura: ['Chestplate', 'Armor', 'Cloak'],
+    arma_principal: targetClass === 'warrior' ? ['Combat Spear', 'Pike'] : ['Longbow', 'Hunting Bow'],
+    arma_secundaria: targetClass === 'warrior' ? ['Light Shield', 'Buckler'] : ['Quiver', 'Steel Arrows'],
+    guantes: ['Gauntlets', 'Gloves', 'Bracers'],
+    botas: ['Greaves', 'Boots', 'Sandals'],
+    anillo: ['Ring', 'Band'],
+    collar: ['Amulet', 'Necklace', 'Talisman'],
+    brazalete: ['Bracelet', 'Armband'],
+    aretes: ['Earrings', 'Studs']
   };
 
   const nameList = slotNames[slot];
@@ -259,7 +252,7 @@ export function generateRandomEquipment(stage: number, activeChar: 'aventurero' 
 
   const result: EquipmentItem = {
     id: `${slot}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-    name: `${baseName} (${namePrefix} Nvl ${itemLevel})`,
+    name: `${baseName} (${namePrefix} Lv ${itemLevel})`,
     slot,
     itemLevel,
     rarity,
@@ -323,4 +316,34 @@ export function getEffectiveStats(char: CharacterSave): CharacterSave & { maxHp:
     def: Math.round(char.def * defMultiplier) + defFlatBonus,
     attackSpeed: parseFloat((char.attackSpeed * speedMultiplier + speedFlatBonus).toFixed(3))
   };
+}
+
+export function getItemIconUrl(item: EquipmentItem): string {
+  let lvlIdx = 1;
+  if (item.itemLevel >= 20) lvlIdx = 5;
+  else if (item.itemLevel >= 15) lvlIdx = 4;
+  else if (item.itemLevel >= 10) lvlIdx = 3;
+  else if (item.itemLevel >= 5) lvlIdx = 2;
+
+  let categoryDir = '';
+  let categoryPrefix = '';
+
+  if (item.slot === 'arma_principal') {
+    if (item.classRestriction === 'warrior') { categoryDir = '01. Swords'; categoryPrefix = 'swords'; }
+    else { categoryDir = '03. Bows'; categoryPrefix = 'bows'; }
+  } else if (item.slot === 'arma_secundaria') {
+    if (item.classRestriction === 'warrior') { categoryDir = '02. Shields'; categoryPrefix = 'shields'; }
+    else { categoryDir = '04. Arrows'; categoryPrefix = 'arrows'; }
+  } else if (item.slot === 'casco') { categoryDir = '05. Helmets'; categoryPrefix = 'helmets'; }
+  else if (item.slot === 'armadura') { categoryDir = '06. Chestplates'; categoryPrefix = 'chestplates'; }
+  else if (item.slot === 'guantes') { categoryDir = '07. Gloves'; categoryPrefix = 'gloves'; }
+  else if (item.slot === 'botas') { categoryDir = '08. Boots'; categoryPrefix = 'boots'; }
+  else if (item.slot === 'aretes') { categoryDir = '09. Earrings'; categoryPrefix = 'earings'; }
+  else if (item.slot === 'collar') { categoryDir = '10. Necklaces'; categoryPrefix = 'necklaces'; }
+  else if (item.slot === 'brazalete') { categoryDir = '11. Bracelets'; categoryPrefix = 'bracelets'; }
+  else if (item.slot === 'anillo') { categoryDir = '12. Rings'; categoryPrefix = 'rings'; }
+  
+  if (!categoryDir) return ''; 
+
+  return `/03. Equippable/${categoryDir}/03. Equippable_${categoryPrefix}_${lvlIdx}.png`;
 }
